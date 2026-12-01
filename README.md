@@ -231,6 +231,14 @@ ansible-playbook playbooks/devmachine-eclipse-modeling-update.yml -K
 ansible-playbook playbooks/uml-papirus-update.yml -K
 ```
 
+### 19. Update Antigravity IDE
+Dedicated, fault-tolerant update playbook that checks whether Antigravity IDE is currently running, downloads and validates the archive before touching the current directory, creates a timestamped backup, extracts the new release, and registers FZL launchers (`fzl-antigravity-start`, `fzl-antigravity`, `fzl-antigravity-logs`) plus a desktop entry:
+
+```bash
+# Update Antigravity IDE (override version/channel with -e antigravity_version=<ver> -e antigravity_channel=stable)
+ansible-playbook playbooks/devmachine-antigravity-update.yml -K
+```
+
 
 
 
@@ -285,7 +293,7 @@ This project implements a custom pattern for starting manually installed applica
 | **VS Code** | `devmachine-setup.yml` | `fzl-vscode-start` |
 | **DBeaver** | `devmachine-setup.yml` | `fzl-dbeaver-start` |
 | **DataGrip** | `devmachine-setup.yml` | `fzl-datagrip-start` |
-| **Antigravity** | `devmachine-setup.yml` | `fzl-antigravity-start` |
+| **Antigravity** | `devmachine-setup.yml` / `devmachine-antigravity-update.yml` | `fzl-antigravity-start`, `fzl-antigravity`, `fzl-antigravity-logs` |
 | **Cursor** | `devmachine-setup.yml` | `fzl-cursor-start` |
 | **Eclipse Modeling** | `devmachine-setup-ides.yml` / `devmachine-eclipse-modeling-update.yml` | `fzl-eclipse-modeling-start`, `fzl-eclipse-modeling`, `fzl-eclipse-modeling-logs` |
 | **Eclipse Papyrus UML** | `uml-papirus-install.yml` / `uml-papirus-update.yml` | `fzl-papyrus-start`, `fzl-papyrus`, `fzl-papyrus-logs` (and `fzl-papirus-*`) |
