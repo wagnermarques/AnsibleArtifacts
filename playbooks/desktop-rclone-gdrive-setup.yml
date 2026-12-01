@@ -1,0 +1,113 @@
+---
+- name: Install and Prepare rclone for Google Drive PDF Backup on Localhost
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: true
+
+  vars:
+    target_user: "{{ ansible_facts['env']['USER'] | default(lookup('env', 'USER')) }}"
+    target_home: "{{ ansible_facts['user_dir'] | default(lookup('env', 'HOME')) }}"
+    rclone_config_dir: "{{ target_home }}/.config/rclone"
+    local_bin_dir: "{{ target_home }}/.local/bin"
+    use_system_pkg: false
+    rclone_arch: "{{ 'arm64' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else 'amd64' }}"
+    rclone_zip_url: "https://downloads.rclone.org/rclone-current-linux-{{ rclone_arch }}.zip"
+
+  tasks:
+    - name: Install rclone package on Fedora / RedHat (when use_system_pkg=true)
+      ansible.builtin.dnf:
+        name: rclone
+        state: present
+      become: true
+      when:
+        - use_system_pkg | bool
+        - ansible_facts['os_family'] == "RedHat" or ansible_facts['distribution'] == "Fedora"
+
+    - name: Install rclone package on Debian / Ubuntu (when use_system_pkg=true)
+      ansible.builtin.apt:
+        name: rclone
+        state: present
+        update_cache: yes
+      become: true
+      when:
+        - use_system_pkg | bool
+        - ansible_facts['os_family'] == "Debian"
+
+    - name: Ensure ~/.local/bin and ~/.config/rclone directories exist
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: "{{ local_bin_dir }}", mode: "0755" }
+        - { path: "{{ rclone_config_dir }}", mode: "0700" }
+
+    - name: Check if rclone is already installed
+      ansible.builtin.shell: command -v rclone || test -x "{{ local_bin_dir }}/rclone" && echo present
+      register: rclone_check
+      changed_when: false
+      failed_when: false
+
+    - name: Install official rclone binary into ~/.local/bin (no sudo required)
+      when:
+        - not (use_system_pkg | bool)
+        - rclone_check.rc != 0
+      block:
+        - name: Create temporary directory for rclone download
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: ansible-rclone-
+          register: rclone_tmp
+
+        - name: Download official rclone archive
+          ansible.builtin.get_url:
+            url: "{{ rclone_zip_url }}"
+            dest: "{{ rclone_tmp.path }}/rclone.zip"
+            mode: "0644"
+
+        - name: Extract rclone archive
+          ansible.builtin.unarchive:
+            src: "{{ rclone_tmp.path }}/rclone.zip"
+            dest: "{{ rclone_tmp.path }}"
+            remote_src: true
+
+        - name: Find extracted rclone binary
+          ansible.builtin.find:
+            paths: "{{ rclone_tmp.path }}"
+            patterns: "rclone"
+            recurse: true
+            file_type: file
+          register: found_rclone_bin
+
+        - name: Copy rclone binary to ~/.local/bin/rclone
+          ansible.builtin.copy:
+            src: "{{ found_rclone_bin.files[0].path }}"
+            dest: "{{ local_bin_dir }}/rclone"
+            mode: "0755"
+            remote_src: true
+          when: found_rclone_bin.matched > 0
+
+        - name: Clean up temporary directory
+          ansible.builtin.file:
+            path: "{{ rclone_tmp.path }}"
+            state: absent
+
+    - name: Verify rclone binary and version
+      ansible.builtin.command: "{{ local_bin_dir }}/rclone version"
+      register: rclone_ver
+      changed_when: false
+
+    - name: Check configured rclone remotes
+      ansible.builtin.command: "{{ local_bin_dir }}/rclone listremotes"
+      register: rclone_remotes
+      changed_when: false
+      failed_when: false
+
+    - name: Show rclone installation and remote summary
+      ansible.builtin.debug:
+        msg:
+          - "rclone installed: {{ rclone_ver.stdout_lines[0] | default('ok') }}"
+          - "Binary path: {{ local_bin_dir }}/rclone"
+          - "Config dir: {{ rclone_config_dir }}"
+          - "Configured remotes: {{ rclone_remotes.stdout_lines if rclone_remotes.stdout_lines else ['(none yet - run: ~/.local/bin/rclone config)'] }}"
