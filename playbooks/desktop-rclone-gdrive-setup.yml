@@ -5,14 +5,38 @@
   become: false
   gather_facts: true
 
+  vars_prompt:
+    - name: rclone_dir
+      prompt: "Enter the rclone directory path"
+      default: "/run/media/wgn/wgn_arqs_ext4/WORKING/HOME/rclone_dirs"
+      private: false
+
+    - name: rclone_remote
+      prompt: "Enter the rclone remote name"
+      default: "gdrive"
+      private: false
+
   vars:
     target_user: "{{ ansible_facts['env']['USER'] | default(lookup('env', 'USER')) }}"
     target_home: "{{ ansible_facts['user_dir'] | default(lookup('env', 'HOME')) }}"
     rclone_config_dir: "{{ target_home }}/.config/rclone"
+    rclone_dir_resolved: "{{ (rclone_dir | default('/run/media/wgn/wgn_arqs_ext4/WORKING/HOME/rclone_dirs', true) | trim) | expanduser }}"
+    rclone_remote_clean: "{{ (rclone_remote | default('gdrive', true) | trim) | regex_replace(':+$', '') }}"
+    rclone_remote_dir: "{{ rclone_dir_resolved }}/{{ rclone_remote_clean }}"
+    rclone_mount_dir: "{{ rclone_remote_dir }}/mount"
+    rclone_mirror_dir: "{{ rclone_remote_dir }}/mirror"
+    rclone_cache_dir: "{{ target_home }}/.cache/rclone"
+    rclone_fix_appdata_root_folder_id: true
     local_bin_dir: "{{ target_home }}/.local/bin"
     use_system_pkg: false
     rclone_arch: "{{ 'arm64' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else 'amd64' }}"
     rclone_zip_url: "https://downloads.rclone.org/rclone-current-linux-{{ rclone_arch }}.zip"
+    fzl_rclone_symlinks:
+      - fzl-rclone-montar-e-espelhar
+      - fzl-rclone-mount
+      - fzl-rclone-umount
+      - fzl-rclone-mirror
+      - fzl-rclone-status
 
   tasks:
     - name: Install rclone package on Fedora / RedHat (when use_system_pkg=true)
@@ -34,7 +58,7 @@
         - use_system_pkg | bool
         - ansible_facts['os_family'] == "Debian"
 
-    - name: Ensure ~/.local/bin and ~/.config/rclone directories exist
+    - name: Ensure ~/.local/bin, ~/.config/rclone, cache, and rclone mount/mirror directories exist
       ansible.builtin.file:
         path: "{{ item.path }}"
         state: directory
@@ -42,6 +66,11 @@
       loop:
         - { path: "{{ local_bin_dir }}", mode: "0755" }
         - { path: "{{ rclone_config_dir }}", mode: "0700" }
+        - { path: "{{ rclone_cache_dir }}", mode: "0755" }
+        - { path: "{{ rclone_dir_resolved }}", mode: "0755" }
+        - { path: "{{ rclone_remote_dir }}", mode: "0755" }
+        - { path: "{{ rclone_mount_dir }}", mode: "0755" }
+        - { path: "{{ rclone_mirror_dir }}", mode: "0755" }
 
     - name: Check if rclone is already installed
       ansible.builtin.shell: command -v rclone || test -x "{{ local_bin_dir }}/rclone" && echo present
@@ -93,21 +122,109 @@
             path: "{{ rclone_tmp.path }}"
             state: absent
 
+    - name: Resolve active rclone binary path
+      ansible.builtin.shell: |
+        if [ -x "{{ local_bin_dir }}/rclone" ]; then
+          echo "{{ local_bin_dir }}/rclone"
+        else
+          command -v rclone
+        fi
+      register: rclone_bin_cmd
+      changed_when: false
+
+    - name: Set resolved rclone_bin fact
+      ansible.builtin.set_fact:
+        rclone_bin: "{{ rclone_bin_cmd.stdout | trim }}"
+
     - name: Verify rclone binary and version
-      ansible.builtin.command: "{{ local_bin_dir }}/rclone version"
+      ansible.builtin.command: "{{ rclone_bin }} version"
       register: rclone_ver
       changed_when: false
 
+    - name: Check if rclone.conf exists
+      ansible.builtin.stat:
+        path: "{{ rclone_config_dir }}/rclone.conf"
+      register: rclone_conf_stat
+
+    - name: Remove restrictive root_folder_id = appDataFolder from rclone.conf if present
+      ansible.builtin.lineinfile:
+        path: "{{ rclone_config_dir }}/rclone.conf"
+        regexp: '^\s*root_folder_id\s*=\s*appDataFolder\s*$'
+        state: absent
+        backup: true
+      when:
+        - rclone_conf_stat.stat.exists
+        - rclone_fix_appdata_root_folder_id | bool
+
     - name: Check configured rclone remotes
-      ansible.builtin.command: "{{ local_bin_dir }}/rclone listremotes"
+      ansible.builtin.command: "{{ rclone_bin }} listremotes"
       register: rclone_remotes
       changed_when: false
       failed_when: false
 
+    - name: Persist chosen rclone directory and remote configuration
+      ansible.builtin.copy:
+        dest: "{{ item }}"
+        mode: "0600"
+        content: |
+          # Managed by Ansible (playbooks/desktop-rclone-gdrive-setup.yml)
+          FZL_RCLONE_BIN="{{ rclone_bin }}"
+          FZL_RCLONE_REMOTE="{{ rclone_remote_clean }}"
+          FZL_RCLONE_BASE_DIR="{{ rclone_dir_resolved }}"
+          FZL_RCLONE_REMOTE_DIR="{{ rclone_remote_dir }}"
+          FZL_RCLONE_MOUNT_DIR="{{ rclone_mount_dir }}"
+          FZL_RCLONE_MIRROR_DIR="{{ rclone_mirror_dir }}"
+          FZL_RCLONE_CACHE_DIR="{{ rclone_cache_dir }}"
+      loop:
+        - "{{ rclone_config_dir }}/fzl-{{ rclone_remote_clean }}.env"
+        - "{{ rclone_config_dir }}/fzl-default.env"
+
+    - name: Install fzl-rclone-mount-and-mirror command in ~/.local/bin
+      ansible.builtin.template:
+        src: ../templates/fzl-rclone-mount-and-mirror.j2
+        dest: "{{ local_bin_dir }}/fzl-rclone-mount-and-mirror"
+        mode: "0755"
+
+    - name: Create FZL rclone command symlinks in ~/.local/bin
+      ansible.builtin.file:
+        src: "{{ local_bin_dir }}/fzl-rclone-mount-and-mirror"
+        dest: "{{ local_bin_dir }}/{{ item }}"
+        state: link
+        force: true
+      loop: "{{ fzl_rclone_symlinks }}"
+
     - name: Show rclone installation and remote summary
       ansible.builtin.debug:
-        msg:
-          - "rclone installed: {{ rclone_ver.stdout_lines[0] | default('ok') }}"
-          - "Binary path: {{ local_bin_dir }}/rclone"
-          - "Config dir: {{ rclone_config_dir }}"
-          - "Configured remotes: {{ rclone_remotes.stdout_lines if rclone_remotes.stdout_lines else ['(none yet - run: ~/.local/bin/rclone config)'] }}"
+        msg: |
+          ======================================================================
+           rclone & Google Drive Setup Completed!
+          ======================================================================
+          rclone installed:      {{ rclone_ver.stdout_lines[0] | default('ok') }}
+          Binary path:           {{ rclone_bin }}
+          Config dir:            {{ rclone_config_dir }}
+          Selected remote:       {{ rclone_remote_clean }}
+          Base rclone dir:       {{ rclone_dir_resolved }}
+          Mount dir (real-time): {{ rclone_mount_dir }}
+          Mirror dir (offline):  {{ rclone_mirror_dir }}
+          Configured remotes:    {{ (rclone_remotes.stdout_lines | join(', ')) if rclone_remotes.stdout_lines else '(none yet - run: ' + rclone_bin + ' config)' }}
+          FZL commands:          fzl-rclone-montar-e-espelhar | fzl-rclone-mount-and-mirror | fzl-rclone-mount | fzl-rclone-umount | fzl-rclone-mirror | fzl-rclone-status
+
+          ----------------------------------------------------------------------
+           Guia rápido de uso após a execução do playbook:
+          ----------------------------------------------------------------------
+          # 1. Rodar o playbook (aceitando os padrões com Enter)
+          ansible-playbook playbooks/desktop-rclone-gdrive-setup.yml
+
+          # 2. Simular montagem e espelhamento sem alterar nada no disco
+          fzl-rclone-montar-e-espelhar --dry-run
+
+          # 3. Montar e espelhar de fato (rclone mount + rclone sync)
+          fzl-rclone-montar-e-espelhar
+
+          # 4. Espelhar apenas adicionando/atualizando sem apagar arquivos locais extras
+          fzl-rclone-montar-e-espelhar --copy
+
+          # 5. Ver status ou desmontar
+          fzl-rclone-status
+          fzl-rclone-umount
+          ======================================================================

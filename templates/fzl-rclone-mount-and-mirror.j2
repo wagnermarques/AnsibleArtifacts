@@ -1,0 +1,364 @@
+#!/usr/bin/env bash
+# Managed by Ansible (playbooks/desktop-rclone-gdrive-setup.yml)
+set -euo pipefail
+
+CONFIG_DIR="{{ rclone_config_dir }}"
+DEFAULT_ENV_FILE="${CONFIG_DIR}/fzl-default.env"
+
+# Default constants baked in at playbook execution time
+FZL_RCLONE_BIN="{{ rclone_bin }}"
+FZL_RCLONE_REMOTE="{{ rclone_remote_clean }}"
+FZL_RCLONE_BASE_DIR="{{ rclone_dir_resolved }}"
+FZL_RCLONE_REMOTE_DIR="{{ rclone_remote_dir }}"
+FZL_RCLONE_MOUNT_DIR="{{ rclone_mount_dir }}"
+FZL_RCLONE_MIRROR_DIR="{{ rclone_mirror_dir }}"
+FZL_RCLONE_CACHE_DIR="{{ rclone_cache_dir }}"
+
+if [[ -f "$DEFAULT_ENV_FILE" ]]; then
+    # shellcheck source=/dev/null
+    source "$DEFAULT_ENV_FILE"
+fi
+
+# Determine default action from invocation command name
+INVOCATION_NAME="$(basename "$0")"
+case "$INVOCATION_NAME" in
+    fzl-rclone-mount)
+        ACTION="mount"
+        ;;
+    fzl-rclone-umount)
+        ACTION="umount"
+        ;;
+    fzl-rclone-mirror)
+        ACTION="mirror"
+        ;;
+    fzl-rclone-status)
+        ACTION="status"
+        ;;
+    fzl-rclone-mount-and-mirror|fzl-rclone-montar-e-espelhar|*)
+        ACTION="both"
+        ;;
+esac
+
+MIRROR_MODE="sync"
+DRY_RUN=false
+EXTRA_ARGS=()
+
+print_help() {
+    cat <<EOF
+Uso: ${INVOCATION_NAME} [OPÇÕES] [-- ARGS_EXTRAS_RCLONE...]
+
+Gerencia montagem em tempo real (FUSE) e espelhamento local offline de remotes do rclone.
+
+Estrutura de pastas por remote (evita colisão entre mount e sync):
+  Base:    ${FZL_RCLONE_BASE_DIR}
+  Mount:   <base>/<remote>/mount   (acesso sob demanda em tempo real via rclone mount)
+  Mirror:  <base>/<remote>/mirror  (cópia física local offline via rclone sync/copy)
+
+Comandos disponíveis (symlinks para o mesmo wrapper):
+  fzl-rclone-montar-e-espelhar    Monta o remote e executa o espelhamento local (padrão)
+  fzl-rclone-mount-and-mirror     Alias em inglês para montar e espelhar
+  fzl-rclone-mount                Apenas monta o remote (--mount-only)
+  fzl-rclone-umount               Desmonta o ponto de montagem (--umount)
+  fzl-rclone-mirror               Apenas executa o espelhamento local (--mirror-only)
+  fzl-rclone-status               Exibe status do binário, remote, mount e mirror (--status)
+
+Opções:
+  --mount-only          Executa apenas a montagem em tempo real (mount/)
+  --mirror-only         Executa apenas o espelhamento local (mirror/)
+  --umount              Desmonta o diretório mount/
+  --status              Mostra estado atual de configuração, montagem e mirror
+  --copy                Usa 'rclone copy' em vez de 'rclone sync' (não apaga arquivos locais extras)
+  -n, --dry-run         Simula sem alterar nada (mostra comando de mount e passa --dry-run ao sync/copy)
+  --remote <nome>       Seleciona outro remote (carrega ~/.config/rclone/fzl-<nome>.env se existir)
+  -h, --help            Exibe esta ajuda
+  --                    Repassa argumentos restantes diretamente ao 'rclone sync/copy'
+
+Exemplos:
+  ${INVOCATION_NAME} --dry-run
+  ${INVOCATION_NAME} --copy
+  ${INVOCATION_NAME} --remote gdrive --status
+  fzl-rclone-mirror -- --exclude "*.tmp"
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --mount-only)
+            ACTION="mount"
+            shift
+            ;;
+        --mirror-only)
+            ACTION="mirror"
+            shift
+            ;;
+        --umount)
+            ACTION="umount"
+            shift
+            ;;
+        --status)
+            ACTION="status"
+            shift
+            ;;
+        --copy)
+            MIRROR_MODE="copy"
+            shift
+            ;;
+        -n|--dry-run)
+            DRY_RUN=true
+            shift
+            ;;
+        --remote)
+            if [[ $# -lt 2 || -z "${2:-}" ]]; then
+                echo "[ERRO] --remote requer um nome de remote." >&2
+                exit 1
+            fi
+            SELECTED_REMOTE="${2%:}"
+            REMOTE_ENV_FILE="${CONFIG_DIR}/fzl-${SELECTED_REMOTE}.env"
+            if [[ -f "$REMOTE_ENV_FILE" ]]; then
+                # shellcheck source=/dev/null
+                source "$REMOTE_ENV_FILE"
+            else
+                FZL_RCLONE_REMOTE="$SELECTED_REMOTE"
+                FZL_RCLONE_REMOTE_DIR="${FZL_RCLONE_BASE_DIR}/${SELECTED_REMOTE}"
+                FZL_RCLONE_MOUNT_DIR="${FZL_RCLONE_REMOTE_DIR}/mount"
+                FZL_RCLONE_MIRROR_DIR="${FZL_RCLONE_REMOTE_DIR}/mirror"
+            fi
+            shift 2
+            ;;
+        --remote=*)
+            SELECTED_REMOTE="${1#*=}"
+            SELECTED_REMOTE="${SELECTED_REMOTE%:}"
+            if [[ -z "$SELECTED_REMOTE" ]]; then
+                echo "[ERRO] --remote requer um nome de remote." >&2
+                exit 1
+            fi
+            REMOTE_ENV_FILE="${CONFIG_DIR}/fzl-${SELECTED_REMOTE}.env"
+            if [[ -f "$REMOTE_ENV_FILE" ]]; then
+                # shellcheck source=/dev/null
+                source "$REMOTE_ENV_FILE"
+            else
+                FZL_RCLONE_REMOTE="$SELECTED_REMOTE"
+                FZL_RCLONE_REMOTE_DIR="${FZL_RCLONE_BASE_DIR}/${SELECTED_REMOTE}"
+                FZL_RCLONE_MOUNT_DIR="${FZL_RCLONE_REMOTE_DIR}/mount"
+                FZL_RCLONE_MIRROR_DIR="${FZL_RCLONE_REMOTE_DIR}/mirror"
+            fi
+            shift
+            ;;
+        -h|--help)
+            print_help
+            exit 0
+            ;;
+        --)
+            shift
+            EXTRA_ARGS=("$@")
+            break
+            ;;
+        *)
+            echo "[ERRO] Opção desconhecida: $1" >&2
+            echo "Use '${INVOCATION_NAME} --help' para ver as opções disponíveis." >&2
+            exit 1
+            ;;
+    esac
+done
+
+REMOTE="${FZL_RCLONE_REMOTE%:}"
+MOUNT_DIR="${FZL_RCLONE_MOUNT_DIR}"
+MIRROR_DIR="${FZL_RCLONE_MIRROR_DIR}"
+CACHE_DIR="${FZL_RCLONE_CACHE_DIR}"
+LOG_FILE="${CACHE_DIR}/mount-${REMOTE}.log"
+
+resolve_rclone_bin() {
+    if [[ -n "${FZL_RCLONE_BIN:-}" && -x "$FZL_RCLONE_BIN" ]]; then
+        echo "$FZL_RCLONE_BIN"
+        return 0
+    fi
+    if [[ -x "${HOME}/.local/bin/rclone" ]]; then
+        echo "${HOME}/.local/bin/rclone"
+        return 0
+    fi
+    if command -v rclone >/dev/null 2>&1; then
+        command -v rclone
+        return 0
+    fi
+    echo "[ERRO] Binário 'rclone' não encontrado. Execute o playbook playbooks/desktop-rclone-gdrive-setup.yml." >&2
+    exit 1
+}
+
+RCLONE_BIN="$(resolve_rclone_bin)"
+
+check_remote_configured() {
+    local remotes
+    remotes="$("$RCLONE_BIN" listremotes 2>/dev/null || true)"
+    if ! printf '%s\n' "$remotes" | grep -qxF "${REMOTE}:"; then
+        echo "[ERRO] Remote '${REMOTE}:' não está configurado no rclone." >&2
+        echo "Execute para configurar: ${RCLONE_BIN} config" >&2
+        exit 1
+    fi
+}
+
+warn_if_appdata_root() {
+    local conf_file="${CONFIG_DIR}/rclone.conf"
+    if [[ -f "$conf_file" ]] && grep -Eq '^\s*root_folder_id\s*=\s*appDataFolder\s*$' "$conf_file"; then
+        echo "[AVISO] '${conf_file}' contém 'root_folder_id = appDataFolder'." >&2
+        echo "        Isso restringe o acesso à pasta oculta de app. Remova essa linha ou reexecute o playbook." >&2
+    fi
+}
+
+do_mount() {
+    if mountpoint -q "$MOUNT_DIR" 2>/dev/null; then
+        echo "[OK] Remote '${REMOTE}:' já está montado em: ${MOUNT_DIR}"
+        return 0
+    fi
+
+    if [[ "$DRY_RUN" == true ]]; then
+        echo "[DRY-RUN] Montaria '${REMOTE}:' em '${MOUNT_DIR}'"
+        echo "          Comando: ${RCLONE_BIN} mount ${REMOTE}: ${MOUNT_DIR} --vfs-cache-mode full --vfs-cache-max-age 24h --dir-cache-time 5m --log-file ${LOG_FILE} --log-level INFO --daemon"
+        return 0
+    fi
+
+    mkdir -p "$MOUNT_DIR" "$CACHE_DIR"
+
+    if ! command -v fusermount3 >/dev/null 2>&1 && ! command -v fusermount >/dev/null 2>&1; then
+        echo "[ERRO] FUSE (fusermount3/fusermount) não encontrado para montar o Google Drive." >&2
+        echo "       Instale no Fedora: sudo dnf install fuse3" >&2
+        echo "       Instale no Debian/Ubuntu: sudo apt install fuse3" >&2
+        exit 1
+    fi
+
+    if [[ -n "$(ls -A "$MOUNT_DIR" 2>/dev/null)" ]]; then
+        echo "[ERRO] O diretório de montagem '${MOUNT_DIR}' não está vazio." >&2
+        echo "       Por segurança, esvazie ou mova os arquivos antes de montar para evitar ocultá-los." >&2
+        exit 1
+    fi
+
+    echo "[INFO] Montando '${REMOTE}:' em '${MOUNT_DIR}'..."
+    "$RCLONE_BIN" mount "${REMOTE}:" "$MOUNT_DIR" \
+        --vfs-cache-mode full \
+        --vfs-cache-max-age 24h \
+        --dir-cache-time 5m \
+        --log-file "$LOG_FILE" \
+        --log-level INFO \
+        --daemon
+
+    local i
+    for i in $(seq 1 10); do
+        if mountpoint -q "$MOUNT_DIR" 2>/dev/null; then
+            echo "[OK] Montado com sucesso em: ${MOUNT_DIR}"
+            return 0
+        fi
+        sleep 0.5
+    done
+
+    echo "[ERRO] Falha ao confirmar montagem em '${MOUNT_DIR}'. Últimas linhas de log (${LOG_FILE}):" >&2
+    if [[ -f "$LOG_FILE" ]]; then
+        tail -n 20 "$LOG_FILE" >&2 || true
+    fi
+    exit 1
+}
+
+do_umount() {
+    if ! mountpoint -q "$MOUNT_DIR" 2>/dev/null; then
+        echo "[INFO] Não está montado: ${MOUNT_DIR}"
+        return 0
+    fi
+
+    if [[ "$DRY_RUN" == true ]]; then
+        echo "[DRY-RUN] Desmontaria '${MOUNT_DIR}'"
+        return 0
+    fi
+
+    echo "[INFO] Desmontando '${MOUNT_DIR}'..."
+    if command -v fusermount3 >/dev/null 2>&1; then
+        fusermount3 -u "$MOUNT_DIR"
+    elif command -v fusermount >/dev/null 2>&1; then
+        fusermount -u "$MOUNT_DIR"
+    else
+        umount "$MOUNT_DIR"
+    fi
+    echo "[OK] Desmontado: ${MOUNT_DIR}"
+}
+
+do_mirror() {
+    if [[ "$DRY_RUN" != true ]]; then
+        mkdir -p "$MIRROR_DIR"
+    fi
+
+    local args=(-P --transfers 4 --checkers 8)
+    if [[ "$DRY_RUN" == true ]]; then
+        args+=(--dry-run)
+        echo "[DRY-RUN] Executando 'rclone ${MIRROR_MODE}' simulado de '${REMOTE}:' para '${MIRROR_DIR}'..."
+    else
+        echo "[INFO] Executando 'rclone ${MIRROR_MODE}' de '${REMOTE}:' para '${MIRROR_DIR}'..."
+    fi
+
+    if [[ {% raw %}${#EXTRA_ARGS[@]}{% endraw %} -gt 0 ]]; then
+        args+=("${EXTRA_ARGS[@]}")
+    fi
+
+    "$RCLONE_BIN" "$MIRROR_MODE" "${REMOTE}:" "$MIRROR_DIR" "${args[@]}"
+    echo "[OK] Espelhamento (${MIRROR_MODE}) concluído em: ${MIRROR_DIR}"
+}
+
+do_status() {
+    local ver_line remote_status mount_status mirror_size
+    ver_line="$("$RCLONE_BIN" version 2>/dev/null | head -n 1 || echo 'desconhecida')"
+
+    if "$RCLONE_BIN" listremotes 2>/dev/null | grep -qxF "${REMOTE}:"; then
+        remote_status="configurado"
+    else
+        remote_status="NÃO configurado"
+    fi
+
+    if mountpoint -q "$MOUNT_DIR" 2>/dev/null; then
+        mount_status="MONTADO"
+    else
+        mount_status="não montado"
+    fi
+
+    if [[ -d "$MIRROR_DIR" ]]; then
+        mirror_size="$(du -sh "$MIRROR_DIR" 2>/dev/null | awk '{print $1}' || echo '?')"
+    else
+        mirror_size="diretório inexistente"
+    fi
+
+    echo "========================================================="
+    echo " FZL rclone Status"
+    echo "========================================================="
+    echo " Binário:     ${RCLONE_BIN} (${ver_line})"
+    echo " Remote:      ${REMOTE}: (${remote_status})"
+    echo " Pasta Base:  ${FZL_RCLONE_REMOTE_DIR}"
+    echo " Mount Dir:   ${MOUNT_DIR} [${mount_status}]"
+    echo " Mirror Dir:  ${MIRROR_DIR} [tamanho: ${mirror_size}]"
+    echo " Log Mount:   ${LOG_FILE}"
+    echo "========================================================="
+    warn_if_appdata_root
+    if [[ -f "$LOG_FILE" ]]; then
+        echo "Últimas 5 linhas do log:"
+        tail -n 5 "$LOG_FILE"
+    fi
+}
+
+case "$ACTION" in
+    status)
+        do_status
+        ;;
+    umount)
+        do_umount
+        ;;
+    mount)
+        warn_if_appdata_root
+        check_remote_configured
+        do_mount
+        ;;
+    mirror)
+        warn_if_appdata_root
+        check_remote_configured
+        do_mirror
+        ;;
+    both)
+        warn_if_appdata_root
+        check_remote_configured
+        do_mount
+        do_mirror
+        ;;
+esac
