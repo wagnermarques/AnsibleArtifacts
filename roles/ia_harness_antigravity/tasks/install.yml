@@ -1,0 +1,68 @@
+---
+- name: Skip Antigravity Desktop IDE binary installation on Alpine (musl/headless)
+  ansible.builtin.debug:
+    msg: "Antigravity Desktop IDE requires glibc/GUI; skipping binary install on Alpine. CLI rules/skills/settings configuration remains fully supported."
+  when: ia_harness_is_alpine | default(false) | bool
+
+- name: Install Antigravity Desktop IDE (Fedora / Debian / Ubuntu)
+  when: not (ia_harness_is_alpine | default(false) | bool)
+  block:
+    - name: Check if Antigravity IDE is already installed
+      ansible.builtin.stat:
+        path: "{{ antigravity_dir }}/bin/antigravity"
+      register: antigravity_installed_stat
+
+    - name: Ensure parent IDEs and Antigravity directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+        owner: "{{ real_user }}"
+      loop:
+        - "{{ ides_base_dir }}"
+        - "{{ antigravity_dir }}"
+      become: true
+
+    - name: Download and extract Antigravity IDE archive
+      when: (not antigravity_installed_stat.stat.exists) or (antigravity_force_reinstall | bool)
+      block:
+        - name: Download Antigravity IDE archive
+          ansible.builtin.get_url:
+            url: "{{ antigravity_url }}"
+            dest: "{{ antigravity_archive_tmp }}"
+            mode: '0644'
+            timeout: 120
+          register: antigravity_dl_res
+          retries: 3
+          delay: 5
+          until: antigravity_dl_res is success
+
+        - name: Extract Antigravity IDE archive into target directory
+          ansible.builtin.unarchive:
+            src: "{{ antigravity_archive_tmp }}"
+            dest: "{{ antigravity_dir }}"
+            remote_src: true
+            extra_opts: ["--strip-components=1"]
+            owner: "{{ real_user }}"
+          become: true
+
+        - name: Remove temporary Antigravity IDE archive
+          ansible.builtin.file:
+            path: "{{ antigravity_archive_tmp }}"
+            state: absent
+          when: antigravity_cleanup_tmp | bool
+
+    - name: Create Desktop Entry for Antigravity IDE
+      ansible.builtin.copy:
+        dest: /usr/share/applications/fzl-antigravity.desktop
+        content: |
+          [Desktop Entry]
+          Name=Antigravity IDE
+          Comment=Antigravity AI-Powered IDE
+          Exec={{ antigravity_dir }}/bin/antigravity %F
+          Icon={{ antigravity_dir }}/resources/app/resources/linux/code.png
+          Terminal=false
+          Type=Application
+          Categories=Development;IDE;
+        mode: '0644'
+      become: true

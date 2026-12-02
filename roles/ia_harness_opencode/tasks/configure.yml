@@ -1,0 +1,69 @@
+---
+- name: Ensure ~/.config/opencode directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ real_user }}"
+  loop:
+    - "{{ opencode_home }}"
+    - "{{ opencode_skills_dir }}"
+  become: true
+
+- name: Symlink machine-scoped skills into ~/.config/opencode/skills
+  ansible.builtin.file:
+    src: "{{ item }}"
+    dest: "{{ opencode_skills_dir }}/{{ item | basename }}"
+    state: link
+    owner: "{{ real_user }}"
+    force: true
+  loop: "{{ ia_machine_skill_dirs }}"
+  become: true
+
+- name: Deploy ~/.config/opencode/AGENTS.md from canonical machine rules
+  ansible.builtin.template:
+    src: AGENTS.md.j2
+    dest: "{{ opencode_rules_file }}"
+    mode: '0644'
+    owner: "{{ real_user }}"
+  become: true
+
+- name: Check if ~/.config/opencode/opencode.json exists
+  ansible.builtin.stat:
+    path: "{{ opencode_config_file }}"
+  register: opencode_cfg_stat
+
+- name: Read existing ~/.config/opencode/opencode.json
+  ansible.builtin.slurp:
+    path: "{{ opencode_config_file }}"
+  register: opencode_cfg_slurp
+  when: opencode_cfg_stat.stat.exists
+  no_log: true
+
+- name: Merge canonical provider & MCP settings into ~/.config/opencode/opencode.json
+  ansible.builtin.set_fact:
+    opencode_existing: >-
+      {{
+        (opencode_cfg_slurp.content | b64decode | from_json)
+        if (opencode_cfg_stat.stat.exists and opencode_cfg_slurp.content is defined and (opencode_cfg_slurp.content | b64decode | trim != ''))
+        else {}
+      }}
+    opencode_patch: "{{ lookup('template', role_path + '/templates/opencode.json.j2') | from_json }}"
+  no_log: true
+
+- name: Write merged ~/.config/opencode/opencode.json
+  ansible.builtin.copy:
+    dest: "{{ opencode_config_file }}"
+    content: "{{ (opencode_existing | combine(opencode_patch, recursive=True)) | to_nice_json(indent=2) }}\n"
+    mode: '0600'
+    owner: "{{ real_user }}"
+    backup: true
+  no_log: true
+  become: true
+
+- name: Install fzl-opencode double-dash dispatcher and symlinks
+  ansible.builtin.include_role:
+    name: ia_harness_common
+    tasks_from: install_dispatcher.yml
+  vars:
+    harness_spec: "{{ opencode_spec }}"

@@ -1,0 +1,15 @@
+# Global OpenCode Guidelines (Machine Scope)
+# Managed by Ansible (roles/ia_harness_opencode) from harness-artifacts/machine/
+
+{{ ia_core_rules }}
+
+## Machine Skills ({{ opencode_skills_dir }})
+{% for skill_dir in ia_machine_skill_dirs %}
+- `{{ skill_dir | basename }}`: `{{ opencode_skills_dir }}/{{ skill_dir | basename }}/SKILL.md`
+{% endfor %}
+
+## Project Initialization
+To apply project-scoped `AGENTS.md` and `.opencode/skills/` inside any repository, run:
+```bash
+fzl-opencode--init-project [profile]
+```

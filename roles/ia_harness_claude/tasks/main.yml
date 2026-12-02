@@ -1,0 +1,12 @@
+---
+- name: Install Claude Code harness
+  ansible.builtin.include_tasks: install.yml
+  tags: [claude, install]
+
+- name: Configure Claude Code harness (rules, skills, permissions, MCP, fzl-claude)
+  ansible.builtin.include_tasks: configure.yml
+  tags: [claude, configure]
+
+- name: Run Claude Code diagnostics
+  ansible.builtin.include_tasks: doctor.yml
+  tags: [claude, doctor]

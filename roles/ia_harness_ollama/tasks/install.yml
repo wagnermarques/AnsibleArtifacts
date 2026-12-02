@@ -1,0 +1,22 @@
+---
+- name: Install Ollama via official script (Fedora / Debian / Ubuntu)
+  ansible.builtin.shell: "curl -fsSL https://ollama.com/install.sh | sh"
+  args:
+    executable: /bin/bash
+    creates: /usr/local/bin/ollama
+  when: not (ia_harness_is_alpine | default(false) | bool)
+  become: true
+
+- name: Install Ollama package on Alpine if available in apk repositories
+  when: ia_harness_is_alpine | default(false) | bool
+  block:
+    - name: Attempt apk install ollama on Alpine
+      ansible.builtin.command: apk add --no-cache ollama
+      register: alpine_ollama_apk
+      failed_when: false
+      become: true
+
+    - name: Inform if Ollama apk package is unavailable on current Alpine branch
+      ansible.builtin.debug:
+        msg: "Note: 'ollama' apk package unavailable on this Alpine repo; point OLLAMA_API_BASE to a host/remote Ollama server or enable Alpine edge/community."
+      when: alpine_ollama_apk.rc != 0

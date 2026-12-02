@@ -1,0 +1,12 @@
+---
+- name: Install GitHub Copilot CLI harness
+  ansible.builtin.include_tasks: install.yml
+  tags: [copilot, install]
+
+- name: Configure GitHub Copilot CLI harness (rules, skills, MCP, fzl-copilot)
+  ansible.builtin.include_tasks: configure.yml
+  tags: [copilot, configure]
+
+- name: Run GitHub Copilot CLI diagnostics
+  ansible.builtin.include_tasks: doctor.yml
+  tags: [copilot, doctor]

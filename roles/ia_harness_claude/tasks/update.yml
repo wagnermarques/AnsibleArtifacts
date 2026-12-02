@@ -1,0 +1,33 @@
+---
+- name: Update Claude Code native binary (Fedora / Debian / Ubuntu)
+  when: not (ia_harness_is_alpine | default(false) | bool)
+  block:
+    - name: Check if native claude binary exists
+      ansible.builtin.stat:
+        path: "{{ real_user_home }}/.local/bin/claude"
+      register: claude_native_stat
+
+    - name: Run claude update
+      ansible.builtin.command: "{{ real_user_home }}/.local/bin/claude update"
+      environment:
+        HOME: "{{ real_user_home }}"
+      when: claude_native_stat.stat.exists
+      register: claude_update_res
+      failed_when: false
+      become: true
+      become_user: "{{ real_user }}"
+
+    - name: Install or refresh native Claude Code if missing or update failed
+      ansible.builtin.shell: "curl -fsSL {{ claude_install_url }} | bash"
+      args:
+        executable: /bin/bash
+      environment:
+        HOME: "{{ real_user_home }}"
+      when: (not claude_native_stat.stat.exists) or (claude_update_res.rc | default(1) != 0)
+      become: true
+      become_user: "{{ real_user }}"
+
+- name: Update Claude Code via npm on Alpine
+  ansible.builtin.command: "npm install -g {{ claude_npm_package }}@latest"
+  when: ia_harness_is_alpine | default(false) | bool
+  become: true

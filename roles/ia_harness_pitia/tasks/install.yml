@@ -1,0 +1,21 @@
+---
+- name: Ensure Pitia configuration directory exists (~/.config/pitia)
+  ansible.builtin.file:
+    path: "{{ pitia_config_dir }}"
+    state: directory
+    mode: '0700'
+    owner: "{{ real_user }}"
+  become: true
+
+- name: Install pitia, pitia-token, and pitia-proxy executables in /usr/local/bin
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/usr/local/bin/{{ item }}"
+    mode: '0755'
+    owner: root
+    group: root
+  loop:
+    - pitia
+    - pitia-token
+    - pitia-proxy
+  become: true

@@ -1,0 +1,543 @@
+#!/usr/bin/env bash
+# Managed by Ansible (roles/ia_harness_common)
+# Double-dash FZL Harness Dispatcher for: {{ harness_spec.display_name | default(harness_spec.name) }}
+set -euo pipefail
+
+HARNESS_NAME="{{ harness_spec.name }}"
+DISPLAY_NAME="{{ harness_spec.display_name | default(harness_spec.name) }}"
+REPO_DIR="{{ ia_harness_repo_dir }}"
+PROJECTS_ARTIFACTS_DIR="${REPO_DIR}/harness-artifacts/projects"
+
+PRIMARY_BIN="{{ harness_spec.binary | default(harness_spec.name) }}"
+ALT_BINARIES=({% for b in harness_spec.alt_binaries | default([]) %}"{{ b }}" {% endfor %})
+RUN_MODE="{{ harness_spec.run_mode | default('cli') }}"
+CONFIG_DIR="{{ harness_spec.config_dir | default('') }}"
+CONFIG_FILE="{{ harness_spec.config_file | default('') }}"
+RULES_FILE="{{ harness_spec.rules_file | default('') }}"
+SKILLS_DIR="{{ harness_spec.skills_dir | default('') }}"
+MCP_FILE="{{ harness_spec.mcp_file | default('') }}"
+PROJECT_RULES_REL="{{ harness_spec.project_rules_rel | default('AGENTS.md') }}"
+PROJECT_SKILLS_REL="{{ harness_spec.project_skills_rel | default('.agents/skills') }}"
+LOG_FILE="{{ harness_spec.log_file | default('') }}"
+DOCTOR_CMD="{{ harness_spec.doctor_cmd | default('') }}"
+SERVICE_NAME="{{ harness_spec.service_name | default('') }}"
+START_CMD="{{ harness_spec.start_cmd | default('') }}"
+STOP_CMD="{{ harness_spec.stop_cmd | default('') }}"
+WEB_URL="{{ harness_spec.web_url | default('') }}"
+EXTRA_ACTIONS=({% for a in harness_spec.extra_actions | default([]) %}"{{ a }}" {% endfor %})
+
+resolve_bin() {
+    local candidate
+    if [[ "$PRIMARY_BIN" == /* ]]; then
+        if [[ -x "$PRIMARY_BIN" ]]; then
+            echo "$PRIMARY_BIN"
+            return 0
+        fi
+    elif command -v "$PRIMARY_BIN" >/dev/null 2>&1; then
+        command -v "$PRIMARY_BIN"
+        return 0
+    fi
+
+    if [[ {% raw %}${#ALT_BINARIES[@]}{% endraw %} -gt 0 ]]; then
+        for candidate in "${ALT_BINARIES[@]}"; do
+            if [[ "$candidate" == /* ]]; then
+                if [[ -x "$candidate" ]]; then
+                    echo "$candidate"
+                    return 0
+                fi
+            elif command -v "$candidate" >/dev/null 2>&1; then
+                command -v "$candidate"
+                return 0
+            fi
+        done
+    fi
+
+    if [[ -x "${HOME}/.local/bin/${PRIMARY_BIN}" ]]; then
+        echo "${HOME}/.local/bin/${PRIMARY_BIN}"
+        return 0
+    fi
+
+    return 1
+}
+
+print_help() {
+    cat <<EOF
+========================================================================
+ FZL Harness CLI: ${DISPLAY_NAME} (fzl-${HARNESS_NAME})
+========================================================================
+Uso:
+  fzl-${HARNESS_NAME} [args...]                  Executa ação padrão (${RUN_MODE})
+  fzl-${HARNESS_NAME} <subcomando> [args...]     Executa subcomando da harness
+  fzl-${HARNESS_NAME}--<subcomando> [args...]    Atalho direto com duplo hífen
+
+Subcomandos disponíveis:
+  run             Executa o binário da harness em primeiro plano
+  start           Inicia GUI/serviço em segundo plano (ou executa CLI)
+  stop            Para serviço/processo em segundo plano
+  status          Mostra estado de binário, config, regras, skills e serviço
+  doctor          Executa diagnóstico da harness e dependências
+  update          Roda playbooks/ia-harness-${HARNESS_NAME}-update.yml
+  sync-machine    Reaplica artefatos de escopo máquina (ia-harness-${HARNESS_NAME}-configure.yml)
+  init-project    Materializa regras/skills de projeto no diretório atual (--list, --force, --symlink)
+  skills          Lista skills de máquina e de projeto ativas
+  mcp             Exibe configuração MCP da harness
+  logs            Acompanha logs de execução (tail -f)
+  help            Exibe esta ajuda
+EOF
+    if [[ {% raw %}${#EXTRA_ACTIONS[@]}{% endraw %} -gt 0 ]]; then
+        echo "  Extras:         ${EXTRA_ACTIONS[*]}"
+    fi
+    cat <<EOF
+
+Exemplos:
+  fzl-${HARNESS_NAME}--status
+  fzl-${HARNESS_NAME}--doctor
+  fzl-${HARNESS_NAME}--init-project --list
+  fzl-${HARNESS_NAME}--init-project fzlbpms
+  fzl-${HARNESS_NAME}--sync-machine -K
+========================================================================
+EOF
+}
+
+do_run() {
+    local bin
+    if ! bin="$(resolve_bin)"; then
+        echo "[ERRO] Binário '${PRIMARY_BIN}' não encontrado para ${DISPLAY_NAME}." >&2
+        echo "       Instale via: ansible-playbook ${REPO_DIR}/playbooks/ia-harness-${HARNESS_NAME}-install.yml -K" >&2
+        exit 1
+    fi
+    exec "$bin" "$@"
+}
+
+do_start() {
+    local bin
+    if [[ "$RUN_MODE" == "cli" ]]; then
+        do_run "$@"
+    fi
+
+    if [[ -n "$SERVICE_NAME" ]]; then
+        if command -v systemctl >/dev/null 2>&1 && systemctl --user list-unit-files "${SERVICE_NAME}" >/dev/null 2>&1; then
+            echo "[INFO] Iniciando serviço systemd --user: ${SERVICE_NAME}"
+            systemctl --user start "${SERVICE_NAME}"
+            return 0
+        fi
+        if command -v rc-service >/dev/null 2>&1 && rc-service "${SERVICE_NAME%.service}" status >/dev/null 2>&1; then
+            echo "[INFO] Iniciando serviço OpenRC: ${SERVICE_NAME%.service}"
+            rc-service "${SERVICE_NAME%.service}" start
+            return 0
+        fi
+    fi
+
+    if [[ -n "$START_CMD" ]]; then
+        echo "[INFO] Iniciando ${DISPLAY_NAME} em segundo plano..."
+        if [[ -n "$LOG_FILE" ]]; then
+            mkdir -p "$(dirname "$LOG_FILE")"
+            nohup bash -lc "${START_CMD}" > "$LOG_FILE" 2>&1 &
+        else
+            nohup bash -lc "${START_CMD}" > /dev/null 2>&1 &
+        fi
+        echo "[OK] PID: $!"
+        return 0
+    fi
+
+    if ! bin="$(resolve_bin)"; then
+        echo "[ERRO] Binário '${PRIMARY_BIN}' não encontrado." >&2
+        exit 1
+    fi
+    if [[ -n "$LOG_FILE" ]]; then
+        mkdir -p "$(dirname "$LOG_FILE")"
+        nohup "$bin" "$@" > "$LOG_FILE" 2>&1 &
+        echo "[OK] ${DISPLAY_NAME} iniciado (PID $!, log: ${LOG_FILE})"
+    else
+        nohup "$bin" "$@" > /dev/null 2>&1 &
+        echo "[OK] ${DISPLAY_NAME} iniciado (PID $!)"
+    fi
+}
+
+do_stop() {
+    if [[ -n "$SERVICE_NAME" ]]; then
+        if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet "${SERVICE_NAME}" 2>/dev/null; then
+            systemctl --user stop "${SERVICE_NAME}"
+            echo "[OK] Serviço ${SERVICE_NAME} parado."
+            return 0
+        fi
+        if command -v rc-service >/dev/null 2>&1 && rc-service "${SERVICE_NAME%.service}" status >/dev/null 2>&1; then
+            rc-service "${SERVICE_NAME%.service}" stop
+            echo "[OK] Serviço OpenRC ${SERVICE_NAME%.service} parado."
+            return 0
+        fi
+    fi
+
+    if [[ -n "$STOP_CMD" ]]; then
+        bash -lc "${STOP_CMD}" || true
+        echo "[OK] Comando de parada executado para ${DISPLAY_NAME}."
+        return 0
+    fi
+
+    local bin
+    if bin="$(resolve_bin)"; then
+        pkill -f "$bin" 2>/dev/null || true
+    fi
+    echo "[OK] Processos de ${DISPLAY_NAME} sinalizados para parada."
+}
+
+do_status() {
+    local bin ver_str skill_count svc_state
+    bin="$(resolve_bin || true)"
+    if [[ -n "$bin" ]]; then
+        ver_str="$("$bin" --version 2>/dev/null | head -n 1 || echo 'instalado')"
+    else
+        ver_str="NÃO instalado"
+    fi
+
+    if [[ -n "$SKILLS_DIR" && -d "$SKILLS_DIR" ]]; then
+        skill_count="$(find -L "$SKILLS_DIR" -maxdepth 2 -name "SKILL.md" 2>/dev/null | wc -l | tr -d ' ')"
+    else
+        skill_count="0"
+    fi
+
+    svc_state="n/a (${RUN_MODE})"
+    if [[ -n "$SERVICE_NAME" ]]; then
+        if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet "${SERVICE_NAME}" 2>/dev/null; then
+            svc_state="ativo (systemd --user)"
+        elif command -v rc-service >/dev/null 2>&1 && rc-service "${SERVICE_NAME%.service}" status >/dev/null 2>&1; then
+            svc_state="ativo (openrc)"
+        else
+            svc_state="inativo / manual"
+        fi
+    fi
+
+    echo "========================================================="
+    echo " FZL Harness Status: ${DISPLAY_NAME} (${HARNESS_NAME})"
+    echo "========================================================="
+    echo " Binário:       ${bin:-não encontrado} (${ver_str})"
+    echo " Config Dir:    ${CONFIG_DIR:-n/a} $( [[ -n "$CONFIG_DIR" && -d "$CONFIG_DIR" ]] && echo '[OK]' || echo '[ausente]' )"
+    echo " Config File:   ${CONFIG_FILE:-n/a} $( [[ -n "$CONFIG_FILE" && -f "$CONFIG_FILE" ]] && echo '[OK]' || echo '[ausente]' )"
+    echo " Rules File:    ${RULES_FILE:-n/a} $( [[ -n "$RULES_FILE" && -f "$RULES_FILE" ]] && echo '[OK]' || echo '[ausente]' )"
+    echo " Skills Dir:    ${SKILLS_DIR:-n/a} (${skill_count} skills)"
+    echo " MCP File:      ${MCP_FILE:-n/a} $( [[ -n "$MCP_FILE" && -f "$MCP_FILE" ]] && echo '[OK]' || echo '[ausente]' )"
+    echo " Serviço:       ${svc_state}"
+    echo " Repositório:   ${REPO_DIR}"
+    echo "========================================================="
+}
+
+do_doctor() {
+    local failures=0
+    echo "[DOCTOR] Verificando harness '${DISPLAY_NAME}'..."
+    if bin="$(resolve_bin)"; then
+        echo "  [OK] Binário encontrado: ${bin}"
+    else
+        echo "  [FALHA] Binário '${PRIMARY_BIN}' não encontrado."
+        failures=$((failures + 1))
+    fi
+
+    if [[ -n "$CONFIG_DIR" ]]; then
+        if [[ -d "$CONFIG_DIR" ]]; then
+            echo "  [OK] Diretório de config: ${CONFIG_DIR}"
+        else
+            echo "  [AVISO] Diretório de config ausente: ${CONFIG_DIR}"
+        fi
+    fi
+
+    if [[ -n "$RULES_FILE" ]]; then
+        if [[ -f "$RULES_FILE" ]]; then
+            echo "  [OK] Arquivo de regras: ${RULES_FILE}"
+        else
+            echo "  [AVISO] Arquivo de regras ausente: ${RULES_FILE}"
+        fi
+    fi
+
+    if [[ -n "$SKILLS_DIR" && -d "$SKILLS_DIR" ]]; then
+        echo "  [OK] Skills linkadas em: ${SKILLS_DIR}"
+    elif [[ -n "$SKILLS_DIR" ]]; then
+        echo "  [AVISO] Diretório de skills ausente: ${SKILLS_DIR}"
+    fi
+
+    if [[ -d "$REPO_DIR/harness-artifacts" ]]; then
+        echo "  [OK] Catálogo harness-artifacts presente em: ${REPO_DIR}/harness-artifacts"
+    else
+        echo "  [FALHA] Catálogo harness-artifacts não encontrado em: ${REPO_DIR}"
+        failures=$((failures + 1))
+    fi
+
+    if [[ -n "$DOCTOR_CMD" ]]; then
+        echo "[DOCTOR] Executando diagnóstico nativo (${DOCTOR_CMD})..."
+        bash -lc "${DOCTOR_CMD}" || true
+    fi
+
+    if [[ -f "${REPO_DIR}/playbooks/ia-harness-${HARNESS_NAME}-doctor.yml" && "${1:-}" == "--ansible" ]]; then
+        ansible-playbook "${REPO_DIR}/playbooks/ia-harness-${HARNESS_NAME}-doctor.yml"
+    fi
+
+    return "$failures"
+}
+
+run_harness_playbook() {
+    local action_pb="$1"
+    shift || true
+    local pb_path="${REPO_DIR}/playbooks/ia-harness-${HARNESS_NAME}-${action_pb}.yml"
+    if [[ ! -f "$pb_path" ]]; then
+        echo "[ERRO] Playbook não encontrado: ${pb_path}" >&2
+        exit 1
+    fi
+    if ! command -v ansible-playbook >/dev/null 2>&1; then
+        echo "[ERRO] ansible-playbook não encontrado no PATH." >&2
+        exit 1
+    fi
+    exec ansible-playbook "$pb_path" "$@"
+}
+
+do_init_project() {
+    local profile="_base"
+    local force=false
+    local use_symlink=false
+    local target_dir
+    target_dir="$(pwd)"
+
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --list)
+                echo "Packs de projeto disponíveis em ${PROJECTS_ARTIFACTS_DIR}:"
+                if [[ -d "$PROJECTS_ARTIFACTS_DIR" ]]; then
+                    find "$PROJECTS_ARTIFACTS_DIR" -mindepth 1 -maxdepth 1 -type d -printf '  - %f\n' 2>/dev/null | sort \
+                        || ls -1 "$PROJECTS_ARTIFACTS_DIR" | sed 's/^/  - /'
+                fi
+                return 0
+                ;;
+            --force)
+                force=true
+                shift
+                ;;
+            --symlink)
+                use_symlink=true
+                shift
+                ;;
+            -h|--help)
+                echo "Uso: fzl-${HARNESS_NAME}--init-project [PROFILE] [--list] [--force] [--symlink]"
+                return 0
+                ;;
+            *)
+                profile="$1"
+                shift
+                ;;
+        esac
+    done
+
+    local base_pack="${PROJECTS_ARTIFACTS_DIR}/_base"
+    local selected_pack="${PROJECTS_ARTIFACTS_DIR}/${profile}"
+    if [[ ! -d "$selected_pack" ]]; then
+        echo "[ERRO] Pack de projeto '${profile}' não encontrado em ${PROJECTS_ARTIFACTS_DIR}." >&2
+        echo "       Use '--list' para ver os packs disponíveis." >&2
+        exit 1
+    fi
+
+    echo "[INFO] Inicializando artefatos de projeto (${DISPLAY_NAME}, pack='${profile}') em: ${target_dir}"
+
+    if [[ -n "$PROJECT_RULES_REL" ]]; then
+        local dest_rules="${target_dir}/${PROJECT_RULES_REL}"
+        mkdir -p "$(dirname "$dest_rules")"
+        if [[ -f "$dest_rules" && "$force" != true ]]; then
+            echo "  [MANTIDO] ${PROJECT_RULES_REL} já existe (use --force para sobrescrever)."
+        else
+            {
+                if [[ -f "${base_pack}/rules.md" ]]; then
+                    cat "${base_pack}/rules.md"
+                fi
+                if [[ "$profile" != "_base" && -f "${selected_pack}/rules.md" ]]; then
+                    echo ""
+                    cat "${selected_pack}/rules.md"
+                fi
+            } > "$dest_rules"
+            echo "  [OK] Regras materializadas em: ${PROJECT_RULES_REL}"
+        fi
+    fi
+
+    if [[ -n "$PROJECT_SKILLS_REL" ]]; then
+        local dest_skills="${target_dir}/${PROJECT_SKILLS_REL}"
+        mkdir -p "$dest_skills"
+        local pack_dir skill_src skill_name
+        for pack_dir in "$base_pack" "$selected_pack"; do
+            if [[ "$pack_dir" == "$selected_pack" && "$profile" == "_base" ]]; then
+                continue
+            fi
+            if [[ -d "${pack_dir}/skills" ]]; then
+                for skill_src in "${pack_dir}/skills"/*; do
+                    [[ -d "$skill_src" ]] || continue
+                    skill_name="$(basename "$skill_src")"
+                    rm -rf "${dest_skills}/${skill_name}"
+                    if [[ "$use_symlink" == true ]]; then
+                        ln -s "$skill_src" "${dest_skills}/${skill_name}"
+                        echo "  [OK] Skill linkada: ${PROJECT_SKILLS_REL}/${skill_name}"
+                    else
+                        cp -r "$skill_src" "${dest_skills}/${skill_name}"
+                        echo "  [OK] Skill copiada: ${PROJECT_SKILLS_REL}/${skill_name}"
+                    fi
+                done
+            fi
+        done
+    fi
+}
+
+do_skills() {
+    echo "=== Skills de Máquina (${SKILLS_DIR:-n/a}) ==="
+    if [[ -n "$SKILLS_DIR" && -d "$SKILLS_DIR" ]]; then
+        ls -1 "$SKILLS_DIR" | sed 's/^/  - /'
+    else
+        echo "  (nenhuma)"
+    fi
+
+    if [[ -n "$PROJECT_SKILLS_REL" && -d "$(pwd)/${PROJECT_SKILLS_REL}" ]]; then
+        echo "=== Skills do Projeto Atual ($(pwd)/${PROJECT_SKILLS_REL}) ==="
+        ls -1 "$(pwd)/${PROJECT_SKILLS_REL}" | sed 's/^/  - /'
+    fi
+}
+
+do_mcp() {
+    if [[ -z "$MCP_FILE" ]]; then
+        echo "[INFO] Esta harness não usa arquivo MCP dedicado."
+        return 0
+    fi
+    if [[ -f "$MCP_FILE" ]]; then
+        echo "=== MCP Config (${MCP_FILE}) ==="
+        cat "$MCP_FILE"
+    else
+        echo "[AVISO] Arquivo MCP não encontrado: ${MCP_FILE}"
+        echo "        Execute: fzl-${HARNESS_NAME}--sync-machine -K"
+    fi
+}
+
+do_logs() {
+    if [[ -z "$LOG_FILE" ]]; then
+        echo "[INFO] Nenhum arquivo de log dedicado configurado para ${DISPLAY_NAME}."
+        return 0
+    fi
+    mkdir -p "$(dirname "$LOG_FILE")"
+    touch "$LOG_FILE"
+    exec tail -f "$LOG_FILE"
+}
+
+INVOCATION_NAME="$(basename "$0")"
+ACTION=""
+case "$INVOCATION_NAME" in
+    fzl-"${HARNESS_NAME}"--*)
+        ACTION="${INVOCATION_NAME#fzl-"${HARNESS_NAME}"--}"
+        ;;
+    fzl-"${HARNESS_NAME}")
+        if [[ $# -gt 0 ]]; then
+            case "$1" in
+                run|start|stop|status|doctor|update|sync-machine|init-project|skills|mcp|logs|help)
+                    ACTION="$1"
+                    shift
+                    ;;
+                --harness-help)
+                    ACTION="help"
+                    shift
+                    ;;
+                *)
+                    if [[ {% raw %}${#EXTRA_ACTIONS[@]}{% endraw %} -gt 0 ]]; then
+                        for ea in "${EXTRA_ACTIONS[@]}"; do
+                            if [[ "$1" == "$ea" ]]; then
+                                ACTION="$1"
+                                shift
+                                break
+                            fi
+                        done
+                    fi
+                    ;;
+            esac
+        fi
+        if [[ -z "$ACTION" ]]; then
+            if [[ "$RUN_MODE" == "gui" || "$RUN_MODE" == "service" ]]; then
+                ACTION="start"
+            else
+                ACTION="run"
+            fi
+        fi
+        ;;
+    *)
+        ACTION="run"
+        ;;
+esac
+
+case "$ACTION" in
+    help)
+        print_help
+        ;;
+    run)
+        do_run "$@"
+        ;;
+    start)
+        do_start "$@"
+        ;;
+    stop)
+        do_stop "$@"
+        ;;
+    status)
+        do_status "$@"
+        ;;
+    doctor)
+        do_doctor "$@"
+        ;;
+    update)
+        run_harness_playbook "update" "$@"
+        ;;
+    sync-machine)
+        run_harness_playbook "configure" "$@"
+        ;;
+    init-project)
+        do_init_project "$@"
+        ;;
+    skills)
+        do_skills "$@"
+        ;;
+    mcp)
+        do_mcp "$@"
+        ;;
+    logs)
+        do_logs "$@"
+        ;;
+    models)
+        local_bin="$(resolve_bin || true)"
+        exec "${local_bin:-ollama}" list "$@"
+        ;;
+    pull)
+        local_bin="$(resolve_bin || true)"
+        exec "${local_bin:-ollama}" pull "$@"
+        ;;
+    web)
+        if [[ -n "$WEB_URL" ]]; then
+            echo "[INFO] Abrindo ${WEB_URL}..."
+            if command -v xdg-open >/dev/null 2>&1; then
+                xdg-open "$WEB_URL" >/dev/null 2>&1 &
+            else
+                echo "URL: ${WEB_URL}"
+            fi
+        else
+            echo "[INFO] Nenhuma Web UI configurada para ${DISPLAY_NAME}."
+        fi
+        ;;
+    token)
+        if command -v pitia-token >/dev/null 2>&1; then
+            exec pitia-token "$@"
+        fi
+        echo "[ERRO] pitia-token não encontrado." >&2
+        exit 1
+        ;;
+    pitia)
+        if command -v fzl-aider-pitia >/dev/null 2>&1; then
+            exec fzl-aider-pitia "$@"
+        fi
+        do_run --pitia "$@"
+        ;;
+    select)
+        do_run --select "$@"
+        ;;
+    list-models)
+        do_run --list-models "$@"
+        ;;
+    *)
+        echo "[ERRO] Ação desconhecida: ${ACTION}" >&2
+        print_help
+        exit 1
+        ;;
+esac

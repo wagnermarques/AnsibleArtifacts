@@ -1,0 +1,72 @@
+---
+- name: Ensure ~/.gemini and ~/.gemini/skills directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ real_user }}"
+  loop:
+    - "{{ gemini_home }}"
+    - "{{ gemini_skills_dir }}"
+  become: true
+
+- name: Symlink machine-scoped skills into ~/.gemini/skills
+  ansible.builtin.file:
+    src: "{{ item }}"
+    dest: "{{ gemini_skills_dir }}/{{ item | basename }}"
+    state: link
+    owner: "{{ real_user }}"
+    force: true
+  loop: "{{ ia_machine_skill_dirs }}"
+  become: true
+
+- name: Deploy ~/.gemini/GEMINI.md from canonical machine rules
+  ansible.builtin.template:
+    src: GEMINI.md.j2
+    dest: "{{ gemini_rules_file }}"
+    mode: '0644'
+    owner: "{{ real_user }}"
+  become: true
+
+- name: Configure Gemini CLI MCP settings in ~/.gemini/settings.json (preserving existing keys)
+  when: gemini_configure_mcp | bool
+  block:
+    - name: Check if ~/.gemini/settings.json exists
+      ansible.builtin.stat:
+        path: "{{ gemini_settings_path }}"
+      register: gemini_settings_stat
+
+    - name: Read existing ~/.gemini/settings.json
+      ansible.builtin.slurp:
+        path: "{{ gemini_settings_path }}"
+      register: gemini_settings_slurp
+      when: gemini_settings_stat.stat.exists
+      no_log: true
+
+    - name: Merge canonical MCP servers into ~/.gemini/settings.json
+      ansible.builtin.set_fact:
+        gemini_settings_existing: >-
+          {{
+            (gemini_settings_slurp.content | b64decode | from_json)
+            if (gemini_settings_stat.stat.exists and gemini_settings_slurp.content is defined and (gemini_settings_slurp.content | b64decode | trim != ''))
+            else {}
+          }}
+        gemini_mcp_patch: "{{ lookup('template', role_path + '/templates/gemini_settings_patch.json.j2') | from_json }}"
+      no_log: true
+
+    - name: Write merged ~/.gemini/settings.json
+      ansible.builtin.copy:
+        dest: "{{ gemini_settings_path }}"
+        content: "{{ (gemini_settings_existing | combine(gemini_mcp_patch, recursive=True)) | to_nice_json(indent=2) }}\n"
+        mode: '0600'
+        owner: "{{ real_user }}"
+        backup: true
+      no_log: true
+      become: true
+
+- name: Install fzl-gemini double-dash dispatcher and symlinks
+  ansible.builtin.include_role:
+    name: ia_harness_common
+    tasks_from: install_dispatcher.yml
+  vars:
+    harness_spec: "{{ gemini_spec }}"

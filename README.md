@@ -22,18 +22,17 @@ JetBrains), and Docker.
 ansible-playbook playbooks/devmachine-setup.yml --ask-become-pass
 ```
 
-### 2. Setup AI Machine (IAMachine)
-This playbook installs the most common AI agents and SDKs using NPM
-and Python (isolated via `pipx`). 
+### 2. Setup AI Harness Suite (ia-harness-setup.yml)
+Modular, portable AI harness architecture supporting **Fedora**, **Debian**, **Ubuntu**, and **Alpine**. Organizes harnesses, shared providers, MCP servers, permissions, and dual-scope artifacts (`harness-artifacts/machine/` vs `harness-artifacts/projects/`):
 
-It also configures **Gemini CLI Extensions (MCP)** including GitHub, Google Maps, Brave Search, Fetch, and Sequential Thinking.
+- **All-in-one orchestrator**: `playbooks/ia-harness-setup.yml` (supports `--tags hermes,claude`, `--tags ollama,aider`, `--tags mcp,skills`, etc.).
+- **Per-harness lifecycle playbooks**: `playbooks/ia-harness-<name>-{install,update,configure,doctor}.yml` for `hermes`, `claude`, `antigravity`, `copilot`, `codex`, `aider`, `gemini`, `opencode`, `ollama`, `ai-memory`, and `pitia`.
+- **Utility playbooks**: `ia-harness-mcp-install.yml`, `ia-harness-skills-sync.yml`, `ia-harness-backup-setup.yml`, `ia-harness-desktop-apps-install.yml`.
 
-**Note:** For MCP extensions to work fully, you must provide the following tokens in `vars/vault.yml`:
-- `github_mcp_token`: GitHub Personal Access Token (with `repo` and `user` scopes).
-- `google_maps_mcp_key`: Google Maps API Key.
+**Note:** Tokens can be stored in `.env` or encrypted `vars/vault.yml` (`GITHUB_PERSONAL_ACCESS_TOKEN`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, etc.).
 
 ```bash
-ansible-playbook playbooks/iamachine-setup.yml --ask-become-pass
+ansible-playbook playbooks/ia-harness-setup.yml --ask-become-pass
 ```
 
 ### 3. Setup Infrastructure Network Machine (Install mitmproxy & tcpdump)
@@ -213,11 +212,11 @@ Installs `scrcpy` and `android-tools` (ADB) portably across Fedora/RedHat (via D
 ansible-playbook playbooks/install-scrcpy.yml --ask-become-pass
 ```
 
-### 17. Setup Centralized AI Agent Skills
-Distributes and links centralized AI agent skills (`skills/global`, `skills/devops-infra`, `skills/mobile-tools`) from this repository to global agent directories (such as `~/.gemini/config/skills/` for Antigravity/Gemini and `~/.claude/` for Claude Code).
+### 17. Sync Centralized Machine-Scoped AI Agent Skills
+Distributes and links machine-scoped skills (`harness-artifacts/machine/skills/`) across all harness skill directories (`~/.hermes/skills/`, `~/.claude/skills/`, `~/.gemini/config/skills/`, `~/.gemini/skills/`, `~/.agents/skills/`, `~/.copilot/skills/`, `~/.config/opencode/skills/`):
 
 ```bash
-ansible-playbook playbooks/setup-agent-skills.yml
+ansible-playbook playbooks/ia-harness-skills-sync.yml -K
 ```
 
 ### 18. Update Eclipse IDEs (Eclipse Modeling & Eclipse Papyrus UML)
@@ -231,12 +230,33 @@ ansible-playbook playbooks/devmachine-eclipse-modeling-update.yml -K
 ansible-playbook playbooks/uml-papirus-update.yml -K
 ```
 
-### 19. Update Antigravity IDE
-Dedicated, fault-tolerant update playbook that checks whether Antigravity IDE is currently running, downloads and validates the archive before touching the current directory, creates a timestamped backup, extracts the new release, and registers FZL launchers (`fzl-antigravity-start`, `fzl-antigravity`, `fzl-antigravity-logs`) plus a desktop entry:
+### 19. Update Antigravity IDE Harness
+Dedicated, fault-tolerant update playbook that checks whether Antigravity IDE is currently running, downloads and validates the archive before touching the current directory, creates a timestamped backup, extracts the new release, and updates FZL launchers:
 
 ```bash
 # Update Antigravity IDE (override version/channel with -e antigravity_version=<ver> -e antigravity_channel=stable)
-ansible-playbook playbooks/devmachine-antigravity-update.yml -K
+ansible-playbook playbooks/ia-harness-antigravity-update.yml -K
+```
+
+### 20. Setup rclone & Google Drive Mount/Mirror
+Installs `rclone` locally (`~/.local/bin/rclone`, no `sudo` required by default), prompts for your base `rclone_dir` and `rclone_remote` (default `gdrive`), creates `<rclone_dir>/<remote>/{mount,mirror}`, removes `root_folder_id = appDataFolder` from `rclone.conf` if present, persists paths in `~/.config/rclone/fzl-default.env`, and installs FZL commands (`fzl-rclone-montar-e-espelhar`, `fzl-rclone-mount-and-mirror`, `fzl-rclone-mount`, `fzl-rclone-umount`, `fzl-rclone-mirror`, `fzl-rclone-status`):
+
+```bash
+# 1. Rodar o playbook (aceitando os padrões com Enter)
+ansible-playbook playbooks/desktop-rclone-gdrive-setup.yml
+
+# 2. Simular montagem e espelhamento sem alterar nada no disco
+fzl-rclone-montar-e-espelhar --dry-run
+
+# 3. Montar e espelhar de fato (rclone mount + rclone sync)
+fzl-rclone-montar-e-espelhar
+
+# 4. Espelhar apenas adicionando/atualizando sem apagar arquivos locais extras
+fzl-rclone-montar-e-espelhar --copy
+
+# 5. Ver status ou desmontar
+fzl-rclone-status
+fzl-rclone-umount
 ```
 
 
@@ -249,23 +269,21 @@ ansible-playbook playbooks/devmachine-antigravity-update.yml -K
 
 ## AI Agents & Documentation
 
-The `iamachine-setup.yml` playbook installs a powerful suite of AI assistants. For detailed getting started instructions for each tool, see [docs/iamachine-usage.org](docs/iamachine-usage.org).
+The `ia-harness-setup.yml` playbook (and per-harness `ia-harness-<name>-*.yml` playbooks) installs and configures the unified AI harness suite. For architecture details, see [docs/features/ia-harness-architecture.md](docs/features/ia-harness-architecture.md) and [docs/iamachine-usage.org](docs/iamachine-usage.org).
 
-Below are the links to their official documentation and repositories:
+Below are the links to official documentation and repositories:
 
-| Agent | Category | Documentation / Link |
+| Harness / Tool | Category | Documentation / Link |
 | :--- | :--- | :--- |
-| **Claude Code** | NPM | [Official Docs](https://docs.anthropic.com/en/docs/agents-and-tools/claude-code) |
+| **Hermes Agent** | Script / CLI | [Official Site](https://hermes-agent.nousresearch.com) |
+| **Claude Code** | Native / NPM | [Official Docs](https://docs.anthropic.com/en/docs/agents-and-tools/claude-code) |
+| **OpenAI Codex CLI** | NPM | [GitHub Repo](https://github.com/openai/codex) |
 | **Gemini CLI** | NPM | [GitHub Repo](https://github.com/google/gemini-cli) |
-| **Gemini CLI MCP**| NPM | [MCP Servers Info](https://modelcontextprotocol.io) |
 | **GitHub Copilot** | NPM | [Official Docs](https://docs.github.com/en/copilot/using-github-copilot/using-github-copilot-in-the-command-line) |
-| **Kimi Code** | Script / CLI | [Kimi Code Docs](https://code.kimi.com) |
-| **OpenClaude** | NPM | [GitHub Repo](https://github.com/Gitlawb/openclaude) |
 | **OpenCode** | NPM | [Official Site](https://opencode.ai) |
-| **v0 CLI** | NPM | [Vercel v0](https://v0.dev) |
-| **Aider** | Python | [Official Site](https://aider.chat) |
-| **Shell-GPT** | Python | [GitHub Repo](https://github.com/TheR1D/shell_gpt) |
-| **Open Interpreter**| Python | [Official Docs](https://docs.openinterpreter.com) |
+| **Aider** | Python (venv) | [Official Site](https://aider.chat) |
+| **Ollama** | Runtime | [Official Site](https://ollama.com) |
+| **AI Memory (MCP)** | Binary / MCP | [GitHub Repo](https://github.com/akitaonrails/ai-memory) |
 
 
 ### 2. Deploy ProjCatracas VM
@@ -293,12 +311,25 @@ This project implements a custom pattern for starting manually installed applica
 | **VS Code** | `devmachine-setup.yml` | `fzl-vscode-start` |
 | **DBeaver** | `devmachine-setup.yml` | `fzl-dbeaver-start` |
 | **DataGrip** | `devmachine-setup.yml` | `fzl-datagrip-start` |
-| **Antigravity** | `devmachine-setup.yml` / `devmachine-antigravity-update.yml` | `fzl-antigravity-start`, `fzl-antigravity`, `fzl-antigravity-logs` |
+| **Hermes Agent** | `ia-harness-hermes-configure.yml` | `fzl-hermes`, `fzl-hermes--{run,status,doctor,update,sync-machine,init-project,skills,mcp}` |
+| **Claude Code** | `ia-harness-claude-configure.yml` | `fzl-claude`, `fzl-claude--{run,status,doctor,update,sync-machine,init-project,skills,mcp}` |
+| **Antigravity** | `ia-harness-antigravity-configure.yml` | `fzl-antigravity`, `fzl-antigravity--{start,stop,status,doctor,update,sync-machine,init-project,skills,mcp,logs}` |
+| **GitHub Copilot CLI** | `ia-harness-copilot-configure.yml` | `fzl-copilot`, `fzl-copilot--{run,status,doctor,update,sync-machine,init-project,skills,mcp}` |
+| **OpenAI Codex CLI** | `ia-harness-codex-configure.yml` | `fzl-codex`, `fzl-codex--{run,status,doctor,update,sync-machine,init-project,skills,mcp}` |
+| **Aider** | `ia-harness-aider-configure.yml` | `fzl-aider`, `fzl-aider--{run,pitia,select,list-models,status,doctor,update,sync-machine,init-project,skills}` |
+| **Gemini CLI** | `ia-harness-gemini-configure.yml` | `fzl-gemini`, `fzl-gemini--{run,status,doctor,update,sync-machine,init-project,skills,mcp}` |
+| **OpenCode CLI** | `ia-harness-opencode-configure.yml` | `fzl-opencode`, `fzl-opencode--{run,status,doctor,update,sync-machine,init-project,skills,mcp}` |
+| **Ollama** | `ia-harness-ollama-configure.yml` | `fzl-ollama`, `fzl-ollama--{start,stop,status,doctor,update,models,pull,logs}` |
+| **AI Memory** | `ia-harness-ai-memory-configure.yml` | `fzl-ai-memory`, `fzl-ai-memory--{start,stop,status,doctor,update,web,logs}` |
+| **Pitia UNESP** | `ia-harness-pitia-configure.yml` | `fzl-pitia`, `fzl-pitia--{run,start,stop,status,doctor,token,logs}` |
+| **AI Desktop Apps** | `ia-harness-desktop-apps-install.yml` | `fzl-chatgpt`, `fzl-chatgpt--start`, `fzl-claude-desktop`, `fzl-claude-desktop--start` |
+| **AI Config Backup** | `ia-harness-backup-setup.yml` | `fzl-ai-backup`, `fzl-ai-restore` |
 | **Cursor** | `devmachine-setup.yml` | `fzl-cursor-start` |
 | **Eclipse Modeling** | `devmachine-setup-ides.yml` / `devmachine-eclipse-modeling-update.yml` | `fzl-eclipse-modeling-start`, `fzl-eclipse-modeling`, `fzl-eclipse-modeling-logs` |
 | **Eclipse Papyrus UML** | `uml-papirus-install.yml` / `uml-papirus-update.yml` | `fzl-papyrus-start`, `fzl-papyrus`, `fzl-papyrus-logs` (and `fzl-papirus-*`) |
 | **AnyDesk** | `install-anydesk.yml` | `fzl-anydesk-start` |
 | **scrcpy** | `install-scrcpy.yml` | `fzl-scrcpy-start`, `fzl-scrcpy`, `fzl-scrcpy-tcpip` |
+| **rclone Google Drive** | `desktop-rclone-gdrive-setup.yml` | `fzl-rclone-montar-e-espelhar`, `fzl-rclone-mount-and-mirror`, `fzl-rclone-mount`, `fzl-rclone-umount`, `fzl-rclone-mirror`, `fzl-rclone-status` |
 | **Ansible Playbook List** | `desktop-fzl-commands-setup.yml` | `fzl-ansible-artifacts--playbook-list` (or `fzl-playbook-list`) |
 | **Ansible Playbook Run** | `desktop-fzl-commands-setup.yml` | `fzl-ansible-artifacts--playbook-run` (or `fzl-playbook-run`) |
 | **Ansible Playbook Check** | `desktop-fzl-commands-setup.yml` | `fzl-ansible-artifacts--playbook-check` (or `fzl-playbook-check`) |

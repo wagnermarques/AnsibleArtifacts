@@ -1,0 +1,53 @@
+---
+- name: Ensure Hermes Agent configuration directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ real_user }}"
+  loop:
+    - "{{ hermes_home }}"
+    - "{{ hermes_home }}/skills"
+    - "{{ hermes_home }}/memory"
+    - "{{ hermes_home }}/sessions"
+    - "{{ hermes_home }}/logs"
+  become: true
+
+- name: Symlink machine-scoped skills into Hermes skills directory
+  ansible.builtin.file:
+    src: "{{ item }}"
+    dest: "{{ hermes_home }}/skills/{{ item | basename }}"
+    state: link
+    owner: "{{ real_user }}"
+    force: true
+  loop: "{{ ia_machine_skill_dirs }}"
+  become: true
+
+- name: Deploy Hermes USER.md with canonical machine rules
+  ansible.builtin.template:
+    src: USER.md.j2
+    dest: "{{ hermes_home }}/memory/USER.md"
+    mode: '0644'
+    owner: "{{ real_user }}"
+  become: true
+
+- name: Check if Hermes config.yaml already exists
+  ansible.builtin.stat:
+    path: "{{ hermes_home }}/config.yaml"
+  register: hermes_config_stat
+
+- name: Deploy Hermes config.yaml from canonical provider & MCP catalog
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ hermes_home }}/config.yaml"
+    mode: '0600'
+    owner: "{{ real_user }}"
+  when: (not hermes_config_stat.stat.exists) or (hermes_force_config | bool)
+  become: true
+
+- name: Install fzl-hermes double-dash dispatcher and symlinks
+  ansible.builtin.include_role:
+    name: ia_harness_common
+    tasks_from: install_dispatcher.yml
+  vars:
+    harness_spec: "{{ hermes_spec }}"

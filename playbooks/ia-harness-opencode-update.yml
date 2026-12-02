@@ -1,0 +1,13 @@
+---
+- name: Update OpenCode CLI Harness
+  hosts: devmachines_workstations:localhost
+  gather_facts: true
+  tasks:
+    - name: Initialize shared AI harness context
+      ansible.builtin.include_role:
+        name: ia_harness_common
+
+    - name: Update OpenCode CLI
+      ansible.builtin.include_role:
+        name: ia_harness_opencode
+        tasks_from: update.yml

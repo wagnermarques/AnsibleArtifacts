@@ -1,0 +1,34 @@
+---
+- name: Ensure ~/.envs directory exists for isolated Aider venv
+  ansible.builtin.file:
+    path: "{{ real_user_home }}/.envs"
+    state: directory
+    mode: '0755'
+    owner: "{{ real_user }}"
+  become: true
+
+- name: Create isolated Python virtual environment for Aider (~/.envs/aider)
+  ansible.builtin.command: "python3 -m venv {{ aider_venv_dir }}"
+  args:
+    creates: "{{ aider_venv_dir }}/bin/activate"
+  become: true
+  become_user: "{{ real_user }}"
+
+- name: Upgrade pip, setuptools, and wheel in Aider venv
+  ansible.builtin.pip:
+    name:
+      - pip
+      - setuptools
+      - wheel
+    state: latest
+    virtualenv: "{{ aider_venv_dir }}"
+  become: true
+  become_user: "{{ real_user }}"
+
+- name: Install aider-chat in isolated virtual environment
+  ansible.builtin.pip:
+    name: "git+https://github.com/Aider-AI/aider.git"
+    state: present
+    virtualenv: "{{ aider_venv_dir }}"
+  become: true
+  become_user: "{{ real_user }}"

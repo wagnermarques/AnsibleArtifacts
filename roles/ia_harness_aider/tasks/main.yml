@@ -1,0 +1,12 @@
+---
+- name: Install Aider AI harness
+  ansible.builtin.include_tasks: install.yml
+  tags: [aider, install]
+
+- name: Configure Aider AI harness (aider.conf.yml, AGENTS.md, fzl-aider--*)
+  ansible.builtin.include_tasks: configure.yml
+  tags: [aider, configure]
+
+- name: Run Aider AI diagnostics
+  ansible.builtin.include_tasks: doctor.yml
+  tags: [aider, doctor]

@@ -1,0 +1,15 @@
+# Global GitHub Copilot Instructions (Machine Scope)
+# Managed by Ansible (roles/ia_harness_copilot) from harness-artifacts/machine/
+
+{{ ia_core_rules }}
+
+## Machine Skills ({{ copilot_skills_dir }})
+{% for skill_dir in ia_machine_skill_dirs %}
+- `{{ skill_dir | basename }}`: `{{ copilot_skills_dir }}/{{ skill_dir | basename }}/SKILL.md`
+{% endfor %}
+
+## Project Initialization
+To apply `.github/copilot-instructions.md` and `.github/skills/` inside any repository, run:
+```bash
+fzl-copilot--init-project [profile]
+```

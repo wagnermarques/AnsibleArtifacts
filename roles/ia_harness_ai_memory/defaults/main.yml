@@ -1,0 +1,41 @@
+---
+ai_memory_version: "2.3.0"
+ai_memory_provider: "{{ ia_providers.gemini.default_model is defined | ternary('gemini', 'gemini') }}"
+ai_memory_model: "{{ ia_providers.gemini.default_model | default('gemini-2.5-flash') }}"
+ai_memory_port: 49374
+ai_memory_enable_web: true
+enable_ai_memory_user_service: true
+ai_memory_config_dir: "{{ real_user_home }}/.config/ai-memory"
+ai_memory_config_file: "{{ ai_memory_config_dir }}/config.toml"
+
+ai_memory_spec:
+  name: "ai-memory"
+  display_name: "AI Memory MCP & Web Server"
+  binary: "/usr/local/bin/ai-memory"
+  alt_binaries:
+    - "ai-memory"
+    - "{{ real_user_home }}/.local/bin/ai-memory"
+  run_mode: "service"
+  service_name: "ai-memory.service"
+  start_cmd: "/usr/local/bin/ai-memory serve --transport http --enable-web --bind 127.0.0.1:{{ ai_memory_port }}"
+  stop_cmd: "pkill -f 'ai-memory serve'"
+  web_url: "http://127.0.0.1:{{ ai_memory_port }}/web"
+  config_dir: "{{ ai_memory_config_dir }}"
+  config_file: "{{ ai_memory_config_file }}"
+  rules_file: ""
+  skills_dir: ""
+  mcp_file: "{{ ai_memory_config_file }}"
+  log_file: "{{ real_user_home }}/.cache/ia-harness/ai-memory.log"
+  doctor_cmd: "curl -sI http://127.0.0.1:{{ ai_memory_port }}/web | head -n 1"
+  extra_actions:
+    - web
+  actions:
+    - run
+    - start
+    - stop
+    - status
+    - doctor
+    - update
+    - sync-machine
+    - logs
+    - web

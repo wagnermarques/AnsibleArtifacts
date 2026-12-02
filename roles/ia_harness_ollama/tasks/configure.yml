@@ -1,0 +1,50 @@
+---
+- name: Ensure Ollama service is enabled and started when systemd is active
+  ansible.builtin.service:
+    name: ollama
+    state: started
+    enabled: true
+  when: ia_harness_service_mgr | default('none') == 'systemd'
+  failed_when: false
+  become: true
+
+- name: Configure shared AI environment variables (~/.bashrc_ai_tools)
+  ansible.builtin.template:
+    src: bashrc_ai_tools.j2
+    dest: "{{ ollama_bashrc_file }}"
+    mode: '0644'
+    owner: "{{ real_user }}"
+  no_log: true
+  become: true
+
+- name: Ensure ~/.bashrc sources ~/.bashrc_ai_tools
+  ansible.builtin.lineinfile:
+    path: "{{ real_user_home }}/.bashrc"
+    line: "source ~/.bashrc_ai_tools"
+    state: present
+    create: true
+    owner: "{{ real_user }}"
+  become: true
+
+- name: Check if ollama CLI is available before pulling models
+  ansible.builtin.command: which ollama
+  register: ollama_cli_check
+  changed_when: false
+  failed_when: false
+
+- name: Pull configured local Ollama models
+  ansible.builtin.command: "ollama pull {{ item }}"
+  loop: "{{ ollama_models }}"
+  when:
+    - ollama_pull_models | bool
+    - ollama_cli_check.rc == 0
+  register: ollama_pull_res
+  changed_when: "'pulling' in (ollama_pull_res.stdout | default(''))"
+  failed_when: false
+
+- name: Install fzl-ollama double-dash dispatcher and symlinks
+  ansible.builtin.include_role:
+    name: ia_harness_common
+    tasks_from: install_dispatcher.yml
+  vars:
+    harness_spec: "{{ ollama_spec }}"

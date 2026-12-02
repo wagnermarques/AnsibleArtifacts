@@ -1,0 +1,4 @@
+---
+- name: Update Gemini CLI to latest via npm
+  ansible.builtin.command: "npm install -g {{ gemini_npm_package }}@latest"
+  become: true

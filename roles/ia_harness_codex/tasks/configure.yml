@@ -1,0 +1,52 @@
+---
+- name: Ensure ~/.codex and ~/.agents/skills directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ real_user }}"
+  loop:
+    - "{{ codex_home }}"
+    - "{{ real_user_home }}/.agents"
+    - "{{ codex_skills_dir }}"
+  become: true
+
+- name: Symlink machine-scoped skills into ~/.agents/skills (Codex native global skills dir)
+  ansible.builtin.file:
+    src: "{{ item }}"
+    dest: "{{ codex_skills_dir }}/{{ item | basename }}"
+    state: link
+    owner: "{{ real_user }}"
+    force: true
+  loop: "{{ ia_machine_skill_dirs }}"
+  become: true
+
+- name: Deploy ~/.codex/AGENTS.md from canonical machine rules
+  ansible.builtin.template:
+    src: AGENTS.md.j2
+    dest: "{{ codex_rules_file }}"
+    mode: '0644'
+    owner: "{{ real_user }}"
+  become: true
+
+- name: Check if ~/.codex/config.toml already exists
+  ansible.builtin.stat:
+    path: "{{ codex_config_file }}"
+  register: codex_config_stat
+
+- name: Deploy ~/.codex/config.toml with Ollama/Pitia profiles and MCP servers
+  ansible.builtin.template:
+    src: config.toml.j2
+    dest: "{{ codex_config_file }}"
+    mode: '0600'
+    owner: "{{ real_user }}"
+  when: (not codex_config_stat.stat.exists) or (codex_force_config | bool)
+  no_log: true
+  become: true
+
+- name: Install fzl-codex double-dash dispatcher and symlinks
+  ansible.builtin.include_role:
+    name: ia_harness_common
+    tasks_from: install_dispatcher.yml
+  vars:
+    harness_spec: "{{ codex_spec }}"

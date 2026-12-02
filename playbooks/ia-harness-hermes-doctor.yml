@@ -1,0 +1,13 @@
+---
+- name: Diagnose Hermes Agent Harness
+  hosts: devmachines_workstations:localhost
+  gather_facts: true
+  tasks:
+    - name: Initialize shared AI harness context
+      ansible.builtin.include_role:
+        name: ia_harness_common
+
+    - name: Run Hermes Agent diagnostics
+      ansible.builtin.include_role:
+        name: ia_harness_hermes
+        tasks_from: doctor.yml

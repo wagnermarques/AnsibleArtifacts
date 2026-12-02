@@ -1,0 +1,27 @@
+---
+- name: Check Aider venv, configuration, and dispatcher
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ aider_venv_dir }}/bin/aider"
+    - "{{ aider_config_file }}"
+    - "{{ aider_rules_file }}"
+    - "{{ ia_harness_bin_dir }}/fzl-aider-exec"
+    - "{{ ia_harness_bin_dir }}/fzl-aider"
+  register: aider_doctor_stats
+
+- name: Check Aider version
+  ansible.builtin.command: "{{ aider_venv_dir }}/bin/aider --version"
+  when: aider_doctor_stats.results[0].stat.exists
+  register: aider_ver_cmd
+  changed_when: false
+  failed_when: false
+
+- name: Display Aider doctor summary
+  ansible.builtin.debug:
+    msg:
+      - "Aider venv binary present: {{ aider_doctor_stats.results[0].stat.exists }} ({{ aider_ver_cmd.stdout | default('n/a') }})"
+      - "~/.aider.conf.yml present: {{ aider_doctor_stats.results[1].stat.exists }}"
+      - "~/.config/agents/AGENTS.md present: {{ aider_doctor_stats.results[2].stat.exists }}"
+      - "fzl-aider-exec present: {{ aider_doctor_stats.results[3].stat.exists }}"
+      - "fzl-aider dispatcher present: {{ aider_doctor_stats.results[4].stat.exists }}"

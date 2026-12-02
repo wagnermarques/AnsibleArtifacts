@@ -1,0 +1,15 @@
+# Global Antigravity Agent Guidelines (Machine Scope)
+# Managed by Ansible (roles/ia_harness_antigravity) from harness-artifacts/machine/
+
+{{ ia_core_rules }}
+
+## Antigravity Global Skills ({{ agy_skills_dir }})
+{% for skill_dir in ia_machine_skill_dirs %}
+- `{{ skill_dir | basename }}`: `{{ agy_skills_dir }}/{{ skill_dir | basename }}/SKILL.md`
+{% endfor %}
+
+## Project Initialization
+To apply project-scoped rules (`GEMINI.md`) and skills (`.gemini/skills/`) inside any repository, run:
+```bash
+fzl-antigravity--init-project [profile]
+```

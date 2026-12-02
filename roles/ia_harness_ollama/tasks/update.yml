@@ -1,0 +1,13 @@
+---
+- name: Update Ollama via official installer (Fedora / Debian / Ubuntu)
+  ansible.builtin.shell: "curl -fsSL https://ollama.com/install.sh | sh"
+  args:
+    executable: /bin/bash
+  when: not (ia_harness_is_alpine | default(false) | bool)
+  become: true
+
+- name: Upgrade Ollama package on Alpine
+  ansible.builtin.command: apk upgrade --no-cache ollama
+  when: ia_harness_is_alpine | default(false) | bool
+  failed_when: false
+  become: true

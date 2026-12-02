@@ -1,0 +1,38 @@
+# Bash completion for FZL AI Harness double-dash commands
+# Managed by Ansible (roles/ia_harness_common)
+
+_fzl_ia_harness_complete() {
+    local cur prev base_cmd
+    COMPREPLY=()
+    cur="${COMP_WORDS[COMP_CWORD]}"
+    prev="${COMP_WORDS[COMP_CWORD-1]}"
+    base_cmd="$(basename "${COMP_WORDS[0]}")"
+
+    local repo_dir="{{ ia_harness_repo_dir }}"
+    local projects_dir="${repo_dir}/harness-artifacts/projects"
+    local subcommands="run start stop status doctor update sync-machine init-project skills mcp logs help"
+
+    if [[ "$base_cmd" == *--init-project ]] || [[ "$prev" == "init-project" ]]; then
+        if [[ -d "$projects_dir" ]]; then
+            local packs
+            packs="$(find "$projects_dir" -mindepth 1 -maxdepth 1 -type d -printf '%f ' 2>/dev/null || ls -1 "$projects_dir" 2>/dev/null)"
+            COMPREPLY=( $(compgen -W "${packs} --list --force --symlink" -- "${cur}") )
+            return 0
+        fi
+    fi
+
+    if [[ "$COMP_CWORD" -eq 1 && "$base_cmd" != *--* ]]; then
+        COMPREPLY=( $(compgen -W "${subcommands}" -- "${cur}") )
+        return 0
+    fi
+}
+
+for _cmd in \
+    fzl-hermes fzl-claude fzl-antigravity fzl-copilot fzl-codex \
+    fzl-aider fzl-gemini fzl-opencode fzl-ollama fzl-ai-memory fzl-pitia \
+    fzl-hermes--init-project fzl-claude--init-project fzl-antigravity--init-project \
+    fzl-copilot--init-project fzl-codex--init-project fzl-aider--init-project \
+    fzl-gemini--init-project fzl-opencode--init-project; do
+    complete -F _fzl_ia_harness_complete "$_cmd"
+done
+unset _cmd

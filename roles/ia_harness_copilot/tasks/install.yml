@@ -1,0 +1,22 @@
+---
+- name: Ensure ~/.copilot directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ real_user }}"
+  loop:
+    - "{{ copilot_home }}"
+    - "{{ copilot_skills_dir }}"
+  become: true
+
+- name: Check if copilot CLI is already installed
+  ansible.builtin.command: which copilot
+  register: copilot_installed_check
+  changed_when: false
+  failed_when: false
+
+- name: Install GitHub Copilot CLI globally via npm (portable across Fedora/Debian/Ubuntu/Alpine)
+  ansible.builtin.command: "npm install -g {{ copilot_npm_package }}"
+  when: copilot_installed_check.rc != 0
+  become: true

@@ -1,0 +1,23 @@
+---
+- name: Ensure ~/.codex and ~/.agents/skills directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ real_user }}"
+  loop:
+    - "{{ codex_home }}"
+    - "{{ real_user_home }}/.agents"
+    - "{{ codex_skills_dir }}"
+  become: true
+
+- name: Check if codex CLI is already installed
+  ansible.builtin.command: which codex
+  register: codex_installed_check
+  changed_when: false
+  failed_when: false
+
+- name: Install OpenAI Codex CLI globally via npm (portable across Fedora/Debian/Ubuntu/Alpine)
+  ansible.builtin.command: "npm install -g {{ codex_npm_package }}"
+  when: codex_installed_check.rc != 0
+  become: true

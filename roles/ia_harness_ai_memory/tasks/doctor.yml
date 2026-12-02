@@ -1,0 +1,24 @@
+---
+- name: Check ai-memory binary, config, and dispatcher
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /usr/local/bin/ai-memory
+    - "{{ ai_memory_config_file }}"
+    - "{{ ia_harness_bin_dir }}/fzl-ai-memory"
+  register: ai_mem_doctor_stats
+
+- name: Probe ai-memory HTTP endpoint
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ ai_memory_port }}/web"
+    timeout: 5
+  register: ai_mem_http_check
+  failed_when: false
+
+- name: Display AI Memory doctor summary
+  ansible.builtin.debug:
+    msg:
+      - "ai-memory binary present: {{ ai_mem_doctor_stats.results[0].stat.exists }}"
+      - "config.toml present: {{ ai_mem_doctor_stats.results[1].stat.exists }}"
+      - "fzl-ai-memory dispatcher present: {{ ai_mem_doctor_stats.results[2].stat.exists }}"
+      - "HTTP endpoint (127.0.0.1:{{ ai_memory_port }}) status: {{ ai_mem_http_check.status | default('down') }}"

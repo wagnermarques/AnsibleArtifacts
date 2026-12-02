@@ -1,0 +1,12 @@
+---
+- name: Install Gemini CLI harness
+  ansible.builtin.include_tasks: install.yml
+  tags: [gemini, install]
+
+- name: Configure Gemini CLI harness (GEMINI.md, skills, MCP, fzl-gemini--*)
+  ansible.builtin.include_tasks: configure.yml
+  tags: [gemini, configure]
+
+- name: Run Gemini CLI diagnostics
+  ansible.builtin.include_tasks: doctor.yml
+  tags: [gemini, doctor]

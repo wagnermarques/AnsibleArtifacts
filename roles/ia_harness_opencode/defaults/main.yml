@@ -1,0 +1,26 @@
+---
+opencode_npm_package: "opencode-ai"
+opencode_home: "{{ real_user_home }}/.config/opencode"
+opencode_config_file: "{{ opencode_home }}/opencode.json"
+opencode_rules_file: "{{ opencode_home }}/AGENTS.md"
+opencode_skills_dir: "{{ opencode_home }}/skills"
+opencode_default_model: "{{ ia_providers.openrouter.default_model | default('openrouter/anthropic/claude-3.5-sonnet') }}"
+opencode_theme: "auto"
+
+opencode_spec:
+  name: "opencode"
+  display_name: "OpenCode CLI"
+  binary: "opencode"
+  alt_binaries:
+    - "/usr/local/bin/opencode"
+    - "{{ real_user_home }}/.npm-global/bin/opencode"
+  run_mode: "cli"
+  config_dir: "{{ opencode_home }}"
+  config_file: "{{ opencode_config_file }}"
+  rules_file: "{{ opencode_rules_file }}"
+  skills_dir: "{{ opencode_skills_dir }}"
+  mcp_file: "{{ opencode_config_file }}"
+  project_rules_rel: "AGENTS.md"
+  project_skills_rel: ".opencode/skills"
+  log_file: "{{ real_user_home }}/.cache/ia-harness/opencode.log"
+  doctor_cmd: "opencode --version || npm list -g opencode-ai"

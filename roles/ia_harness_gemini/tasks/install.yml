@@ -1,0 +1,22 @@
+---
+- name: Ensure ~/.gemini and ~/.gemini/skills directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ real_user }}"
+  loop:
+    - "{{ gemini_home }}"
+    - "{{ gemini_skills_dir }}"
+  become: true
+
+- name: Check if gemini CLI is already installed
+  ansible.builtin.command: which gemini
+  register: gemini_installed_check
+  changed_when: false
+  failed_when: false
+
+- name: Install Gemini CLI globally via npm (portable across Fedora/Debian/Ubuntu/Alpine)
+  ansible.builtin.command: "npm install -g {{ gemini_npm_package }}"
+  when: gemini_installed_check.rc != 0
+  become: true

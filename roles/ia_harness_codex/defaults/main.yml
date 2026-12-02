@@ -1,0 +1,25 @@
+---
+codex_npm_package: "@openai/codex"
+codex_home: "{{ real_user_home }}/.codex"
+codex_config_file: "{{ codex_home }}/config.toml"
+codex_rules_file: "{{ codex_home }}/AGENTS.md"
+codex_skills_dir: "{{ real_user_home }}/.agents/skills"
+codex_force_config: false
+
+codex_spec:
+  name: "codex"
+  display_name: "OpenAI Codex CLI"
+  binary: "codex"
+  alt_binaries:
+    - "/usr/local/bin/codex"
+    - "{{ real_user_home }}/.npm-global/bin/codex"
+  run_mode: "cli"
+  config_dir: "{{ codex_home }}"
+  config_file: "{{ codex_config_file }}"
+  rules_file: "{{ codex_rules_file }}"
+  skills_dir: "{{ codex_skills_dir }}"
+  mcp_file: "{{ codex_config_file }}"
+  project_rules_rel: "AGENTS.md"
+  project_skills_rel: ".agents/skills"
+  log_file: "{{ real_user_home }}/.cache/ia-harness/codex.log"
+  doctor_cmd: "codex --version || npm list -g @openai/codex"

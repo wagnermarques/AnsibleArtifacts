@@ -1,0 +1,54 @@
+---
+- name: Ensure Aider agent rules and skills directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ real_user }}"
+  loop:
+    - "{{ real_user_home }}/.config/agents"
+    - "{{ real_user_home }}/.agents"
+    - "{{ real_user_home }}/.agents/skills"
+  become: true
+
+- name: Symlink machine-scoped skills into ~/.agents/skills
+  ansible.builtin.file:
+    src: "{{ item }}"
+    dest: "{{ real_user_home }}/.agents/skills/{{ item | basename }}"
+    state: link
+    owner: "{{ real_user }}"
+    force: true
+  loop: "{{ ia_machine_skill_dirs }}"
+  become: true
+
+- name: Deploy ~/.config/agents/AGENTS.md from canonical machine rules
+  ansible.builtin.template:
+    src: AGENTS.md.j2
+    dest: "{{ aider_rules_file }}"
+    mode: '0644'
+    owner: "{{ real_user }}"
+  become: true
+
+- name: Deploy ~/.aider.conf.yml
+  ansible.builtin.template:
+    src: aider.conf.yml.j2
+    dest: "{{ aider_config_file }}"
+    mode: '0644'
+    owner: "{{ real_user }}"
+  become: true
+
+- name: Install /usr/local/bin/fzl-aider-exec interactive runner (Ollama & Pitia support)
+  ansible.builtin.template:
+    src: fzl-aider-exec.sh.j2
+    dest: "{{ ia_harness_bin_dir }}/fzl-aider-exec"
+    mode: '0755'
+    owner: root
+    group: root
+  become: true
+
+- name: Install fzl-aider double-dash dispatcher and symlinks
+  ansible.builtin.include_role:
+    name: ia_harness_common
+    tasks_from: install_dispatcher.yml
+  vars:
+    harness_spec: "{{ aider_spec }}"

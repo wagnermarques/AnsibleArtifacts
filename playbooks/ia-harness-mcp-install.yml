@@ -1,0 +1,25 @@
+---
+- name: Install Shared MCP Server Packages (Portable across Fedora / Debian / Ubuntu / Alpine)
+  hosts: devmachines_workstations:localhost
+  gather_facts: true
+  tasks:
+    - name: Initialize shared AI harness context
+      ansible.builtin.include_role:
+        name: ia_harness_common
+
+    - name: Collect enabled NPM MCP packages from canonical catalog
+      ansible.builtin.set_fact:
+        ia_mcp_npm_list: >-
+          {{
+            ia_mcp_catalog.servers.values()
+            | selectattr('enabled', 'defined')
+            | selectattr('enabled', 'equalto', true)
+            | selectattr('npm_package', 'defined')
+            | map(attribute='npm_package')
+            | list
+          }}
+
+    - name: Install shared MCP server packages globally via npm
+      ansible.builtin.command: "npm install -g {{ item }}"
+      loop: "{{ ia_mcp_npm_list }}"
+      become: true

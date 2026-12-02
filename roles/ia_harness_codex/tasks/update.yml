@@ -1,0 +1,4 @@
+---
+- name: Update OpenAI Codex CLI to latest via npm
+  ansible.builtin.command: "npm install -g {{ codex_npm_package }}@latest"
+  become: true

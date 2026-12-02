@@ -1,0 +1,12 @@
+---
+- name: Install Ollama local LLM harness
+  ansible.builtin.include_tasks: install.yml
+  tags: [ollama, install]
+
+- name: Configure Ollama local LLM harness and shell environment
+  ansible.builtin.include_tasks: configure.yml
+  tags: [ollama, configure]
+
+- name: Run Ollama diagnostics
+  ansible.builtin.include_tasks: doctor.yml
+  tags: [ollama, doctor]

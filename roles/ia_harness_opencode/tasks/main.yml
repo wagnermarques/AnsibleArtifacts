@@ -1,0 +1,12 @@
+---
+- name: Install OpenCode CLI harness
+  ansible.builtin.include_tasks: install.yml
+  tags: [opencode, install]
+
+- name: Configure OpenCode CLI harness (opencode.json, AGENTS.md, skills, fzl-opencode--*)
+  ansible.builtin.include_tasks: configure.yml
+  tags: [opencode, configure]
+
+- name: Run OpenCode CLI diagnostics
+  ansible.builtin.include_tasks: doctor.yml
+  tags: [opencode, doctor]

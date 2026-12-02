@@ -1,0 +1,18 @@
+---
+ia_harness_base_packages:
+  - bash
+  - curl
+  - git
+  - ca-certificates
+  - jq
+  - tar
+  - gzip
+  - coreutils
+  - shadow
+  - python3
+  - py3-pip
+  - libstdc++
+  - gcompat
+
+ia_harness_node_package: nodejs
+ia_harness_npm_package: npm

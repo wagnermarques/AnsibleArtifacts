@@ -1,0 +1,24 @@
+---
+copilot_npm_package: "@github/copilot"
+copilot_home: "{{ real_user_home }}/.copilot"
+copilot_skills_dir: "{{ copilot_home }}/skills"
+copilot_rules_file: "{{ copilot_home }}/copilot-instructions.md"
+copilot_mcp_file: "{{ copilot_home }}/mcp-config.json"
+
+copilot_spec:
+  name: "copilot"
+  display_name: "GitHub Copilot CLI"
+  binary: "copilot"
+  alt_binaries:
+    - "/usr/local/bin/copilot"
+    - "{{ real_user_home }}/.npm-global/bin/copilot"
+  run_mode: "cli"
+  config_dir: "{{ copilot_home }}"
+  config_file: "{{ copilot_mcp_file }}"
+  rules_file: "{{ copilot_rules_file }}"
+  skills_dir: "{{ copilot_skills_dir }}"
+  mcp_file: "{{ copilot_mcp_file }}"
+  project_rules_rel: ".github/copilot-instructions.md"
+  project_skills_rel: ".github/skills"
+  log_file: "{{ real_user_home }}/.cache/ia-harness/copilot.log"
+  doctor_cmd: "copilot --version || npm list -g @github/copilot"

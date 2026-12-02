@@ -1,0 +1,12 @@
+---
+- name: Install OpenAI Codex CLI harness
+  ansible.builtin.include_tasks: install.yml
+  tags: [codex, install]
+
+- name: Configure OpenAI Codex CLI harness (config.toml, AGENTS.md, skills, fzl-codex)
+  ansible.builtin.include_tasks: configure.yml
+  tags: [codex, configure]
+
+- name: Run OpenAI Codex CLI diagnostics
+  ansible.builtin.include_tasks: doctor.yml
+  tags: [codex, doctor]

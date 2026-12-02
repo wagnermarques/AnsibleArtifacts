@@ -1,0 +1,39 @@
+---
+# Shared defaults for all ia_harness_* roles
+ia_harness_repo_dir: "{{ (playbook_dir + '/..') | realpath }}"
+ia_harness_artifacts_dir: "{{ ia_harness_repo_dir }}/harness-artifacts"
+ia_harness_machine_dir: "{{ ia_harness_artifacts_dir }}/machine"
+ia_harness_projects_dir: "{{ ia_harness_artifacts_dir }}/projects"
+
+ia_harness_bin_dir: "/usr/local/bin"
+ia_harness_install_base_pkgs: true
+ia_harness_install_node_pkgs: true
+ia_harness_configure_bash_completion: true
+
+ia_harness_dotenv_paths:
+  - "{{ ia_harness_repo_dir }}/.env"
+  - "{{ playbook_dir }}/../.env"
+  - "./.env"
+
+# Explicit fallback secret variables (resolved from .env, vault, or environment)
+github_personal_access_token: ""
+openrouter_api_key: ""
+anthropic_api_key: ""
+openai_api_key: ""
+gemini_api_key: ""
+brave_search_mcp_key: ""
+google_maps_mcp_key: ""
+pitia_access_token: ""
+
+ia_harness_standard_actions:
+  - run
+  - start
+  - stop
+  - status
+  - doctor
+  - update
+  - sync-machine
+  - init-project
+  - skills
+  - mcp
+  - logs

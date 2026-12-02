@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Read"{% for cmd in ia_policy.allow_commands | default([]) %},
+      "Bash({{ cmd }}:*)"{% endfor %}
+    ],
+    "ask": [
+      {% for cmd in ia_policy.ask_commands | default([]) %}"Bash({{ cmd }}:*)"{% if not loop.last %},
+      {% endif %}{% endfor %}
+    ],
+    "deny": [
+      {% for cmd in ia_policy.deny_commands | default([]) %}"Bash({{ cmd }}:*)"{% if not loop.last %},
+      {% endif %}{% endfor %}
+    ]
+  }
+}

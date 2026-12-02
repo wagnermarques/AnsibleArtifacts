@@ -1,0 +1,84 @@
+---
+# ==============================================================================
+# AI Harness Master Orchestrator Playbook (ia-harness-setup.yml)
+# ==============================================================================
+# Portable across Fedora (RedHat), Debian, Ubuntu (Debian), and Alpine (Alpine).
+# Configures all AI agent harnesses, shared providers, MCP servers, machine-scoped
+# skills/rules/permissions, and fzl-<harness>--<action> double-dash commands.
+#
+# Selective execution examples:
+#   ansible-playbook playbooks/ia-harness-setup.yml -K
+#   ansible-playbook playbooks/ia-harness-setup.yml -K --tags hermes,claude
+#   ansible-playbook playbooks/ia-harness-setup.yml -K --tags ollama,aider
+#   ansible-playbook playbooks/ia-harness-setup.yml -K --tags antigravity,skills,mcp
+# ==============================================================================
+
+- name: Setup Complete AI Harness Suite, Providers & Dual-Scope Artifacts
+  hosts: devmachines_workstations:localhost
+  become: false
+  gather_facts: true
+  vars_files:
+    - ../vars/vault.yml
+
+  roles:
+    - role: ia_harness_common
+      tags: [always]
+
+    - role: common
+      become: true
+      tags: [common, base]
+
+    - role: devmachine_install_dev_langs
+      become: true
+      tags: [dev_langs, languages]
+
+    # Agent Harnesses
+    - role: ia_harness_hermes
+      tags: [hermes, harnesses]
+
+    - role: ia_harness_claude
+      tags: [claude, harnesses]
+
+    - role: ia_harness_antigravity
+      tags: [antigravity, harnesses]
+
+    - role: ia_harness_copilot
+      tags: [copilot, harnesses]
+
+    - role: ia_harness_codex
+      tags: [codex, harnesses]
+
+    - role: ia_harness_aider
+      tags: [aider, harnesses]
+
+    - role: ia_harness_gemini
+      tags: [gemini, harnesses]
+
+    - role: ia_harness_opencode
+      tags: [opencode, harnesses]
+
+    # Shared Providers & Services
+    - role: ia_harness_ollama
+      tags: [ollama, providers]
+
+    - role: ia_harness_ai_memory
+      tags: [ai_memory, providers]
+
+    - role: ia_harness_pitia
+      tags: [pitia, providers]
+
+- name: Install Shared MCP Server Packages
+  ansible.builtin.import_playbook: ia-harness-mcp-install.yml
+  tags: [mcp, utilities]
+
+- name: Sync Machine-Scoped Skills Across All Harnesses
+  ansible.builtin.import_playbook: ia-harness-skills-sync.yml
+  tags: [skills, utilities]
+
+- name: Setup AI Harness Configuration Backup & Restore Commands
+  ansible.builtin.import_playbook: ia-harness-backup-setup.yml
+  tags: [backup, utilities]
+
+- name: Install Native AI Desktop GUI Applications (ChatGPT & Claude Desktop)
+  ansible.builtin.import_playbook: ia-harness-desktop-apps-install.yml
+  tags: [desktop_apps, ai_gui, utilities]

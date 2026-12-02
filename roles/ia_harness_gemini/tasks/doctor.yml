@@ -1,0 +1,25 @@
+---
+- name: Check Gemini CLI binary and artifacts
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ gemini_settings_path }}"
+    - "{{ gemini_rules_file }}"
+    - "{{ gemini_skills_dir }}"
+    - "{{ ia_harness_bin_dir }}/fzl-gemini"
+  register: gemini_doctor_stats
+
+- name: Check gemini CLI in PATH
+  ansible.builtin.command: which gemini
+  register: gemini_which
+  changed_when: false
+  failed_when: false
+
+- name: Display Gemini CLI doctor summary
+  ansible.builtin.debug:
+    msg:
+      - "gemini binary in PATH: {{ gemini_which.rc == 0 }}"
+      - "~/.gemini/settings.json present: {{ gemini_doctor_stats.results[0].stat.exists }}"
+      - "~/.gemini/GEMINI.md present: {{ gemini_doctor_stats.results[1].stat.exists }}"
+      - "~/.gemini/skills dir present: {{ gemini_doctor_stats.results[2].stat.exists }}"
+      - "fzl-gemini dispatcher present: {{ gemini_doctor_stats.results[3].stat.exists }}"

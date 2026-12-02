@@ -1,0 +1,58 @@
+---
+- name: Ensure Pitia configuration and systemd user directories exist
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+    owner: "{{ real_user }}"
+  loop:
+    - { path: "{{ pitia_config_dir }}", mode: "0700" }
+    - { path: "{{ real_user_home }}/.config/systemd/user", mode: "0755" }
+  become: true
+
+- name: Save Pitia JWT access token (~/.config/pitia/token) when provided
+  ansible.builtin.copy:
+    content: "{{ pitia_access_token }}"
+    dest: "{{ pitia_token_file }}"
+    mode: '0600'
+    owner: "{{ real_user }}"
+  when:
+    - pitia_access_token is defined
+    - pitia_access_token
+    - pitia_access_token != 'your_pitia_jwt_token_here'
+  no_log: true
+  become: true
+
+- name: Deploy pitia-proxy systemd user service when systemd is active
+  ansible.builtin.template:
+    src: pitia-proxy.service.j2
+    dest: "{{ real_user_home }}/.config/systemd/user/pitia-proxy.service"
+    mode: '0644'
+    owner: "{{ real_user }}"
+  when:
+    - enable_pitia_user_service | bool
+    - ia_harness_service_mgr | default('none') == 'systemd'
+  become: true
+
+- name: Enable and start pitia-proxy systemd user service
+  ansible.builtin.command: "systemctl --user enable --now pitia-proxy.service"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ real_user_uid | default('1000') }}"
+  when:
+    - enable_pitia_user_service | bool
+    - ia_harness_service_mgr | default('none') == 'systemd'
+  become: true
+  become_user: "{{ real_user }}"
+  failed_when: false
+
+- name: Inform on non-systemd environments (Alpine / containers)
+  ansible.builtin.debug:
+    msg: "Non-systemd init detected ({{ ia_harness_service_mgr | default('none') }}); use 'fzl-pitia--start' to launch pitia-proxy in background."
+  when: ia_harness_service_mgr | default('none') != 'systemd'
+
+- name: Install fzl-pitia double-dash dispatcher and symlinks
+  ansible.builtin.include_role:
+    name: ia_harness_common
+    tasks_from: install_dispatcher.yml
+  vars:
+    harness_spec: "{{ pitia_spec }}"

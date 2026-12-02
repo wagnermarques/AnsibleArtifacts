@@ -1,0 +1,9 @@
+---
+- name: Remove existing ai-memory binary before upgrade
+  ansible.builtin.file:
+    path: /usr/local/bin/ai-memory
+    state: absent
+  become: true
+
+- name: Install requested ai-memory version
+  ansible.builtin.include_tasks: install.yml

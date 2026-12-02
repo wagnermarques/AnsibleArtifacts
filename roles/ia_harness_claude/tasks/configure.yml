@@ -1,0 +1,105 @@
+---
+- name: Ensure ~/.claude and ~/.claude/skills directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ real_user }}"
+  loop:
+    - "{{ claude_home }}"
+    - "{{ claude_home }}/skills"
+  become: true
+
+- name: Symlink machine-scoped skills into ~/.claude/skills
+  ansible.builtin.file:
+    src: "{{ item }}"
+    dest: "{{ claude_home }}/skills/{{ item | basename }}"
+    state: link
+    owner: "{{ real_user }}"
+    force: true
+  loop: "{{ ia_machine_skill_dirs }}"
+  become: true
+
+- name: Deploy ~/.claude/CLAUDE.md from canonical machine rules and skills
+  ansible.builtin.template:
+    src: CLAUDE.md.j2
+    dest: "{{ claude_home }}/CLAUDE.md"
+    mode: '0644'
+    owner: "{{ real_user }}"
+  become: true
+
+- name: Configure Claude Code permissions in ~/.claude/settings.json (preserving existing keys)
+  when: claude_configure_permissions | bool
+  block:
+    - name: Check if ~/.claude/settings.json exists
+      ansible.builtin.stat:
+        path: "{{ claude_settings_path }}"
+      register: claude_settings_stat
+
+    - name: Read existing ~/.claude/settings.json
+      ansible.builtin.slurp:
+        path: "{{ claude_settings_path }}"
+      register: claude_settings_slurp
+      when: claude_settings_stat.stat.exists
+
+    - name: Merge canonical permissions into ~/.claude/settings.json
+      ansible.builtin.set_fact:
+        claude_settings_existing: >-
+          {{
+            (claude_settings_slurp.content | b64decode | from_json)
+            if (claude_settings_stat.stat.exists and claude_settings_slurp.content is defined and (claude_settings_slurp.content | b64decode | trim != ''))
+            else {}
+          }}
+        claude_settings_patch: "{{ lookup('template', role_path + '/templates/claude_settings_patch.json.j2') | from_json }}"
+
+    - name: Write merged ~/.claude/settings.json
+      ansible.builtin.copy:
+        dest: "{{ claude_settings_path }}"
+        content: "{{ (claude_settings_existing | combine(claude_settings_patch, recursive=True, list_merge='append_rp')) | to_nice_json(indent=2) }}\n"
+        mode: '0644'
+        owner: "{{ real_user }}"
+        backup: true
+      become: true
+
+- name: Configure Claude Code MCP servers in ~/.claude.json (preserving existing keys)
+  when: claude_configure_mcp | bool
+  block:
+    - name: Check if ~/.claude.json exists
+      ansible.builtin.stat:
+        path: "{{ claude_mcp_json_path }}"
+      register: claude_mcp_stat
+
+    - name: Read existing ~/.claude.json
+      ansible.builtin.slurp:
+        path: "{{ claude_mcp_json_path }}"
+      register: claude_mcp_slurp
+      when: claude_mcp_stat.stat.exists
+      no_log: true
+
+    - name: Merge canonical MCP servers into ~/.claude.json
+      ansible.builtin.set_fact:
+        claude_mcp_existing: >-
+          {{
+            (claude_mcp_slurp.content | b64decode | from_json)
+            if (claude_mcp_stat.stat.exists and claude_mcp_slurp.content is defined and (claude_mcp_slurp.content | b64decode | trim != ''))
+            else {}
+          }}
+        claude_mcp_patch: "{{ lookup('template', role_path + '/templates/claude_mcp_patch.json.j2') | from_json }}"
+      no_log: true
+
+    - name: Write merged ~/.claude.json
+      ansible.builtin.copy:
+        dest: "{{ claude_mcp_json_path }}"
+        content: "{{ (claude_mcp_existing | combine(claude_mcp_patch, recursive=True)) | to_nice_json(indent=2) }}\n"
+        mode: '0600'
+        owner: "{{ real_user }}"
+        backup: true
+      no_log: true
+      become: true
+
+- name: Install fzl-claude double-dash dispatcher and symlinks
+  ansible.builtin.include_role:
+    name: ia_harness_common
+    tasks_from: install_dispatcher.yml
+  vars:
+    harness_spec: "{{ claude_spec }}"

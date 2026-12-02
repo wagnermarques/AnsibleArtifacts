@@ -1,0 +1,243 @@
+---
+# Shared base tasks for all AI harnesses (Fedora, Debian, Ubuntu, Alpine)
+
+- name: Resolve real user and OS/init context
+  ansible.builtin.set_fact:
+    real_user: "{{ ansible_facts['env']['SUDO_USER'] | default(lookup('env', 'SUDO_USER')) | default(ansible_facts['user_id'], true) | default(lookup('env', 'USER'), true) }}"
+    ia_harness_is_alpine: "{{ ansible_facts['os_family'] == 'Alpine' }}"
+    ia_harness_service_mgr: "{{ ansible_facts['service_mgr'] | default('none') }}"
+  tags: [always]
+
+- name: Query passwd entry for real_user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ real_user }}"
+  register: real_user_passwd
+  failed_when: false
+  tags: [always]
+
+- name: Resolve real_user_home reliably across Linux distributions
+  ansible.builtin.set_fact:
+    real_user_home: >-
+      {{
+        ansible_facts['getent_passwd'][real_user][4]
+        if (ansible_facts['getent_passwd'] is defined and real_user in ansible_facts['getent_passwd'])
+        else ('/root' if real_user == 'root' else '/home/' + real_user)
+      }}
+    real_user_uid: >-
+      {{
+        ansible_facts['getent_passwd'][real_user][1]
+        if (ansible_facts['getent_passwd'] is defined and real_user in ansible_facts['getent_passwd'])
+        else '1000'
+      }}
+  tags: [always]
+
+- name: Load OS-family specific base packages
+  ansible.builtin.include_vars: "{{ item }}"
+  with_first_found:
+    - files:
+        - "{{ ansible_facts['os_family'] }}.yml"
+        - "Debian.yml"
+      paths:
+        - "{{ role_path }}/vars"
+  tags: [always]
+
+- name: Update apk package index on Alpine
+  ansible.builtin.command: apk update
+  when:
+    - ia_harness_install_base_pkgs | bool
+    - ia_harness_is_alpine | bool
+  changed_when: false
+  failed_when: false
+  become: true
+  tags: [ia_common, prerequisites]
+
+- name: Update apt package cache on Debian / Ubuntu
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when:
+    - ia_harness_install_base_pkgs | bool
+    - ansible_facts['os_family'] == 'Debian'
+  become: true
+  tags: [ia_common, prerequisites]
+
+- name: Install portable base prerequisite packages (Fedora / Debian / Ubuntu / Alpine)
+  ansible.builtin.package:
+    name: "{{ ia_harness_base_packages }}"
+    state: present
+  when: ia_harness_install_base_pkgs | bool
+  become: true
+  tags: [ia_common, prerequisites]
+
+- name: Check whether node and npm are already available on the host
+  ansible.builtin.shell: |
+    export PATH="$PATH:/usr/local/bin:/usr/bin:{{ real_user_home }}/.local/bin:{{ real_user_home }}/.volta/bin:{{ real_user_home }}/.asdf/shims:{{ real_user_home }}/.local/share/mise/shims"
+    if [ -d "{{ real_user_home }}/.nvm/versions/node" ]; then
+      NVM_LATEST="$(ls -1d "{{ real_user_home }}/.nvm/versions/node"/*/bin 2>/dev/null | sort | tail -n 1)"
+      [ -n "${NVM_LATEST}" ] && export PATH="${NVM_LATEST}:$PATH"
+    fi
+    HAS_NODE=0
+    HAS_NPM=0
+    command -v node >/dev/null 2>&1 && HAS_NODE=1
+    command -v npm >/dev/null 2>&1 && HAS_NPM=1
+    printf 'node=%s npm=%s\n' "${HAS_NODE}" "${HAS_NPM}"
+  args:
+    executable: /bin/sh
+  register: ia_node_npm_probe
+  changed_when: false
+  failed_when: false
+  when:
+    - ia_harness_install_base_pkgs | bool
+    - ia_harness_install_node_pkgs | bool
+  tags: [ia_common, prerequisites]
+
+- name: Determine missing Node.js / npm system packages
+  ansible.builtin.set_fact:
+    ia_missing_node_packages: >-
+      {{
+        ([ia_harness_node_package] if ('node=0' in (ia_node_npm_probe.stdout | default(''))) else [])
+        + ([ia_harness_npm_package] if ('npm=0' in (ia_node_npm_probe.stdout | default(''))) else [])
+      }}
+  when:
+    - ia_harness_install_base_pkgs | bool
+    - ia_harness_install_node_pkgs | bool
+    - ia_node_npm_probe is defined
+  tags: [ia_common, prerequisites]
+
+- name: Install missing Node.js / npm packages (skips when versioned/nvm/NodeSource binaries already exist)
+  ansible.builtin.package:
+    name: "{{ ia_missing_node_packages }}"
+    state: present
+  when:
+    - ia_harness_install_base_pkgs | bool
+    - ia_harness_install_node_pkgs | bool
+    - (ia_missing_node_packages | default([]) | length) > 0
+  become: true
+  tags: [ia_common, prerequisites]
+
+- name: Ensure shared system and user harness directories exist
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+    owner: "{{ item.owner }}"
+  loop:
+    - { path: "{{ ia_harness_bin_dir }}", mode: "0755", owner: "root" }
+    - { path: "{{ real_user_home }}/.local", mode: "0755", owner: "{{ real_user }}" }
+    - { path: "{{ real_user_home }}/.local/bin", mode: "0755", owner: "{{ real_user }}" }
+    - { path: "{{ real_user_home }}/.config", mode: "0755", owner: "{{ real_user }}" }
+    - { path: "{{ real_user_home }}/.config/agents", mode: "0755", owner: "{{ real_user }}" }
+    - { path: "{{ real_user_home }}/.cache", mode: "0755", owner: "{{ real_user }}" }
+    - { path: "{{ real_user_home }}/.cache/ia-harness", mode: "0755", owner: "{{ real_user }}" }
+  become: true
+  tags: [ia_common, directories]
+
+- name: Load canonical machine-scoped policy, MCP catalog, and provider profiles
+  ansible.builtin.include_vars:
+    file: "{{ item }}"
+  loop:
+    - "{{ ia_harness_machine_dir }}/permissions/policy.yml"
+    - "{{ ia_harness_machine_dir }}/mcp/servers.yml"
+    - "{{ ia_harness_machine_dir }}/profiles/providers.yml"
+  tags: [always]
+
+- name: Load canonical core rules content
+  ansible.builtin.set_fact:
+    ia_core_rules: "{{ lookup('file', ia_harness_machine_dir + '/rules/core-rules.md') }}"
+  tags: [always]
+
+- name: Discover machine-scoped SKILL.md definitions
+  ansible.builtin.find:
+    paths: "{{ ia_harness_machine_dir }}/skills"
+    recurse: true
+    patterns: "SKILL.md"
+  register: ia_discovered_machine_skills
+  delegate_to: localhost
+  become: false
+  tags: [always]
+
+- name: Extract list of machine-scoped skill directories
+  ansible.builtin.set_fact:
+    ia_machine_skill_dirs: "{{ ia_discovered_machine_skills.files | map(attribute='path') | map('dirname') | sort | list }}"
+  tags: [always]
+
+- name: Check for .env file on control node
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ ia_harness_dotenv_paths }}"
+  register: ia_dotenv_stats
+  delegate_to: localhost
+  become: false
+  tags: [always]
+
+- name: Select first available .env file
+  ansible.builtin.set_fact:
+    ia_found_dotenv_path: "{{ (ia_dotenv_stats.results | selectattr('stat.exists', 'equalto', true) | map(attribute='stat.path') | list | first) | default('') }}"
+  tags: [always]
+
+- name: Read .env secrets if available
+  ansible.builtin.slurp:
+    src: "{{ ia_found_dotenv_path }}"
+  register: ia_dotenv_slurp
+  when: ia_found_dotenv_path != ''
+  delegate_to: localhost
+  become: false
+  no_log: true
+  tags: [always]
+
+- name: Resolve effective API tokens and keys (.env -> vars -> environment)
+  ansible.builtin.set_fact:
+    ia_effective_github_token: >-
+      {{
+        ((ia_dotenv_slurp.content | b64decode | regex_findall('^\s*GITHUB_PERSONAL_ACCESS_TOKEN\s*=\s*["\']?(.*?)["\']?\s*$', multiline=True) | first) | default(''))
+        if (ia_found_dotenv_path != '' and ia_dotenv_slurp is defined and ia_dotenv_slurp.content is defined and (ia_dotenv_slurp.content | b64decode | regex_findall('^\s*GITHUB_PERSONAL_ACCESS_TOKEN\s*=\s*["\']?(.*?)["\']?\s*$', multiline=True) | length > 0))
+        else (github_personal_access_token if (github_personal_access_token | default('') != '') else (lookup('env', 'GITHUB_PERSONAL_ACCESS_TOKEN') | default('', true)))
+      }}
+    ia_effective_openrouter_key: >-
+      {{
+        ((ia_dotenv_slurp.content | b64decode | regex_findall('^\s*OPENROUTER_API_KEY\s*=\s*["\']?(.*?)["\']?\s*$', multiline=True) | first) | default(''))
+        if (ia_found_dotenv_path != '' and ia_dotenv_slurp is defined and ia_dotenv_slurp.content is defined and (ia_dotenv_slurp.content | b64decode | regex_findall('^\s*OPENROUTER_API_KEY\s*=\s*["\']?(.*?)["\']?\s*$', multiline=True) | length > 0))
+        else (openrouter_api_key if (openrouter_api_key | default('') != '') else (lookup('env', 'OPENROUTER_API_KEY') | default('', true)))
+      }}
+    ia_effective_gemini_key: >-
+      {{
+        ((ia_dotenv_slurp.content | b64decode | regex_findall('^\s*GEMINI_API_KEY\s*=\s*["\']?(.*?)["\']?\s*$', multiline=True) | first) | default(''))
+        if (ia_found_dotenv_path != '' and ia_dotenv_slurp is defined and ia_dotenv_slurp.content is defined and (ia_dotenv_slurp.content | b64decode | regex_findall('^\s*GEMINI_API_KEY\s*=\s*["\']?(.*?)["\']?\s*$', multiline=True) | length > 0))
+        else (gemini_api_key if (gemini_api_key | default('') != '') else (lookup('env', 'GEMINI_API_KEY') | default('', true)))
+      }}
+    ia_effective_brave_key: >-
+      {{
+        ((ia_dotenv_slurp.content | b64decode | regex_findall('^\s*BRAVE_API_KEY\s*=\s*["\']?(.*?)["\']?\s*$', multiline=True) | first) | default(''))
+        if (ia_found_dotenv_path != '' and ia_dotenv_slurp is defined and ia_dotenv_slurp.content is defined and (ia_dotenv_slurp.content | b64decode | regex_findall('^\s*BRAVE_API_KEY\s*=\s*["\']?(.*?)["\']?\s*$', multiline=True) | length > 0))
+        else (brave_search_mcp_key if (brave_search_mcp_key | default('') != '') else (lookup('env', 'BRAVE_API_KEY') | default('', true)))
+      }}
+    ia_effective_google_maps_key: >-
+      {{
+        ((ia_dotenv_slurp.content | b64decode | regex_findall('^\s*GOOGLE_MAPS_API_KEY\s*=\s*["\']?(.*?)["\']?\s*$', multiline=True) | first) | default(''))
+        if (ia_found_dotenv_path != '' and ia_dotenv_slurp is defined and ia_dotenv_slurp.content is defined and (ia_dotenv_slurp.content | b64decode | regex_findall('^\s*GOOGLE_MAPS_API_KEY\s*=\s*["\']?(.*?)["\']?\s*$', multiline=True) | length > 0))
+        else (google_maps_mcp_key if (google_maps_mcp_key | default('') != '') else (lookup('env', 'GOOGLE_MAPS_API_KEY') | default('', true)))
+      }}
+  no_log: true
+  tags: [always]
+
+- name: Ensure bash completion directory exists and install FZL harness completion
+  when: ia_harness_configure_bash_completion | bool
+  block:
+    - name: Ensure /etc/bash_completion.d directory exists
+      ansible.builtin.file:
+        path: /etc/bash_completion.d
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Install bash completion for fzl-<harness>--* commands
+      ansible.builtin.template:
+        src: fzl-ia-harness-completion.bash.j2
+        dest: /etc/bash_completion.d/fzl-ia-harness
+        owner: root
+        group: root
+        mode: '0644'
+  become: true
+  tags: [ia_common, completion]

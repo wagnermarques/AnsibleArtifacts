@@ -1,0 +1,47 @@
+---
+aider_venv_dir: "{{ real_user_home }}/.envs/aider"
+aider_default_model: "ollama/{{ ia_providers.ollama.primary_model | default('qwen3.6:latest') }}"
+aider_auto_commits: false
+aider_dirty_commits: false
+aider_config_file: "{{ real_user_home }}/.aider.conf.yml"
+aider_rules_file: "{{ real_user_home }}/.config/agents/AGENTS.md"
+pitia_default_model: "{{ ia_providers.pitia.default_model | default('gpt-5.6-Luna') }}"
+pitia_proxy_port: "{{ ia_providers.pitia.proxy_port | default(8787) }}"
+pitia_url: "{{ ia_providers.pitia.url | default('https://pitia.unesp.br') }}"
+
+aider_spec:
+  name: "aider"
+  display_name: "Aider AI Pair Programmer"
+  binary: "{{ ia_harness_bin_dir }}/fzl-aider-exec"
+  alt_binaries:
+    - "{{ aider_venv_dir }}/bin/aider"
+    - "aider"
+  run_mode: "cli"
+  config_dir: "{{ real_user_home }}/.config/agents"
+  config_file: "{{ aider_config_file }}"
+  rules_file: "{{ aider_rules_file }}"
+  skills_dir: "{{ real_user_home }}/.agents/skills"
+  mcp_file: ""
+  project_rules_rel: "CONVENTIONS.md"
+  project_skills_rel: ".agents/skills"
+  log_file: "{{ real_user_home }}/.cache/ia-harness/aider.log"
+  doctor_cmd: "{{ aider_venv_dir }}/bin/aider --version"
+  extra_actions:
+    - pitia
+    - select
+    - list-models
+  actions:
+    - run
+    - start
+    - stop
+    - status
+    - doctor
+    - update
+    - sync-machine
+    - init-project
+    - skills
+    - mcp
+    - logs
+    - pitia
+    - select
+    - list-models

@@ -1,0 +1,12 @@
+---
+- name: Install Hermes Agent harness
+  ansible.builtin.include_tasks: install.yml
+  tags: [hermes, install]
+
+- name: Configure Hermes Agent harness (machine artifacts & fzl-hermes dispatcher)
+  ansible.builtin.include_tasks: configure.yml
+  tags: [hermes, configure]
+
+- name: Run Hermes Agent diagnostics
+  ansible.builtin.include_tasks: doctor.yml
+  tags: [hermes, doctor]

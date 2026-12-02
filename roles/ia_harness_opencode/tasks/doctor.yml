@@ -1,0 +1,25 @@
+---
+- name: Check OpenCode CLI binary and artifacts
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ opencode_config_file }}"
+    - "{{ opencode_rules_file }}"
+    - "{{ opencode_skills_dir }}"
+    - "{{ ia_harness_bin_dir }}/fzl-opencode"
+  register: opencode_doctor_stats
+
+- name: Check opencode CLI in PATH
+  ansible.builtin.command: which opencode
+  register: opencode_which
+  changed_when: false
+  failed_when: false
+
+- name: Display OpenCode CLI doctor summary
+  ansible.builtin.debug:
+    msg:
+      - "opencode binary in PATH: {{ opencode_which.rc == 0 }}"
+      - "opencode.json present: {{ opencode_doctor_stats.results[0].stat.exists }}"
+      - "AGENTS.md present: {{ opencode_doctor_stats.results[1].stat.exists }}"
+      - "skills dir present: {{ opencode_doctor_stats.results[2].stat.exists }}"
+      - "fzl-opencode dispatcher present: {{ opencode_doctor_stats.results[3].stat.exists }}"

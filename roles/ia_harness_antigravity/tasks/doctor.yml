@@ -1,0 +1,27 @@
+---
+- name: Check Antigravity IDE binary, rules, skills, settings, and dispatcher
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ antigravity_dir }}/bin/antigravity"
+    - "{{ agy_settings_path }}"
+    - "{{ agy_rules_file }}"
+    - "{{ agy_skills_dir }}"
+    - "{{ ia_harness_bin_dir }}/fzl-antigravity"
+  register: agy_doctor_stats
+
+- name: Validate Antigravity settings.json syntax
+  ansible.builtin.command: "python3 -m json.tool {{ agy_settings_path }}"
+  when: agy_doctor_stats.results[1].stat.exists
+  changed_when: false
+  failed_when: false
+  register: agy_json_check
+
+- name: Display Antigravity doctor summary
+  ansible.builtin.debug:
+    msg:
+      - "Antigravity binary present: {{ agy_doctor_stats.results[0].stat.exists }}"
+      - "settings.json present: {{ agy_doctor_stats.results[1].stat.exists }} (json rc={{ agy_json_check.rc | default('n/a') }})"
+      - "GEMINI.md present: {{ agy_doctor_stats.results[2].stat.exists }}"
+      - "Global skills dir present: {{ agy_doctor_stats.results[3].stat.exists }}"
+      - "fzl-antigravity dispatcher present: {{ agy_doctor_stats.results[4].stat.exists }}"

@@ -1,0 +1,12 @@
+---
+- name: Install AI Memory MCP server harness
+  ansible.builtin.include_tasks: install.yml
+  tags: [ai_memory, install]
+
+- name: Configure AI Memory MCP server and user service
+  ansible.builtin.include_tasks: configure.yml
+  tags: [ai_memory, configure]
+
+- name: Run AI Memory diagnostics
+  ansible.builtin.include_tasks: doctor.yml
+  tags: [ai_memory, doctor]

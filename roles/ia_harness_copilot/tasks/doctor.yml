@@ -1,0 +1,25 @@
+---
+- name: Check Copilot CLI binary and artifacts
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ copilot_rules_file }}"
+    - "{{ copilot_mcp_file }}"
+    - "{{ copilot_skills_dir }}"
+    - "{{ ia_harness_bin_dir }}/fzl-copilot"
+  register: copilot_doctor_stats
+
+- name: Check copilot CLI in PATH
+  ansible.builtin.command: which copilot
+  register: copilot_which
+  changed_when: false
+  failed_when: false
+
+- name: Display Copilot CLI doctor summary
+  ansible.builtin.debug:
+    msg:
+      - "copilot binary in PATH: {{ copilot_which.rc == 0 }}"
+      - "copilot-instructions.md present: {{ copilot_doctor_stats.results[0].stat.exists }}"
+      - "mcp-config.json present: {{ copilot_doctor_stats.results[1].stat.exists }}"
+      - "skills dir present: {{ copilot_doctor_stats.results[2].stat.exists }}"
+      - "fzl-copilot dispatcher present: {{ copilot_doctor_stats.results[3].stat.exists }}"

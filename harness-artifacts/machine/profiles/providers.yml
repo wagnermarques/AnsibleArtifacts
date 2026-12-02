@@ -1,0 +1,33 @@
+---
+# Canonical Shared LLM Provider Profiles (Machine Scope)
+
+ia_providers:
+  ollama:
+    api_base: "http://localhost:11434"
+    openai_compat_base: "http://localhost:11434/v1"
+    default_models:
+      - "qwen3.6:latest"
+      - "gemma4:12b"
+      - "qwen2.5:7b"
+    primary_model: "qwen3.6:latest"
+
+  pitia:
+    url: "https://pitia.unesp.br"
+    proxy_port: 8787
+    proxy_api_base: "http://127.0.0.1:8787/v1"
+    default_model: "gpt-5.6-Luna"
+    token_file: "~/.config/pitia/token"
+
+  openrouter:
+    api_base: "https://openrouter.ai/api/v1"
+    default_model: "openrouter/anthropic/claude-3.5-sonnet"
+
+  openai:
+    api_base: "https://api.openai.com/v1"
+    default_model: "gpt-4o"
+
+  gemini:
+    default_model: "gemini-2.5-flash"
+
+  anthropic:
+    default_model: "claude-sonnet-4-5"

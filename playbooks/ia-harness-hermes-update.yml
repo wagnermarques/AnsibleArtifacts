@@ -1,0 +1,13 @@
+---
+- name: Update Hermes Agent Harness
+  hosts: devmachines_workstations:localhost
+  gather_facts: true
+  tasks:
+    - name: Initialize shared AI harness context
+      ansible.builtin.include_role:
+        name: ia_harness_common
+
+    - name: Update Hermes Agent
+      ansible.builtin.include_role:
+        name: ia_harness_hermes
+        tasks_from: update.yml

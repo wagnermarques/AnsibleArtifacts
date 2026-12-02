@@ -1,0 +1,25 @@
+---
+- name: Check Codex CLI binary and artifacts
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ codex_config_file }}"
+    - "{{ codex_rules_file }}"
+    - "{{ codex_skills_dir }}"
+    - "{{ ia_harness_bin_dir }}/fzl-codex"
+  register: codex_doctor_stats
+
+- name: Check codex CLI in PATH
+  ansible.builtin.command: which codex
+  register: codex_which
+  changed_when: false
+  failed_when: false
+
+- name: Display Codex CLI doctor summary
+  ansible.builtin.debug:
+    msg:
+      - "codex binary in PATH: {{ codex_which.rc == 0 }}"
+      - "config.toml present: {{ codex_doctor_stats.results[0].stat.exists }}"
+      - "AGENTS.md present: {{ codex_doctor_stats.results[1].stat.exists }}"
+      - "~/.agents/skills dir present: {{ codex_doctor_stats.results[2].stat.exists }}"
+      - "fzl-codex dispatcher present: {{ codex_doctor_stats.results[3].stat.exists }}"

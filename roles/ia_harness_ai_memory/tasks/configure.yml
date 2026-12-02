@@ -1,0 +1,54 @@
+---
+- name: Ensure ai-memory configuration and systemd user directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ real_user }}"
+  loop:
+    - "{{ ai_memory_config_dir }}"
+    - "{{ real_user_home }}/.config/systemd/user"
+  become: true
+
+- name: Configure ai-memory settings (~/.config/ai-memory/config.toml)
+  ansible.builtin.template:
+    src: ai_memory_config.toml.j2
+    dest: "{{ ai_memory_config_file }}"
+    mode: '0644'
+    owner: "{{ real_user }}"
+  become: true
+
+- name: Deploy ai-memory systemd user service when systemd is active
+  ansible.builtin.template:
+    src: ai_memory.service.j2
+    dest: "{{ real_user_home }}/.config/systemd/user/ai-memory.service"
+    mode: '0644'
+    owner: "{{ real_user }}"
+  when:
+    - enable_ai_memory_user_service | bool
+    - ia_harness_service_mgr | default('none') == 'systemd'
+  no_log: true
+  become: true
+
+- name: Enable and start ai-memory systemd user service
+  ansible.builtin.command: "systemctl --user enable --now ai-memory.service"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ real_user_uid | default('1000') }}"
+  when:
+    - enable_ai_memory_user_service | bool
+    - ia_harness_service_mgr | default('none') == 'systemd'
+  become: true
+  become_user: "{{ real_user }}"
+  failed_when: false
+
+- name: Inform on non-systemd environments (Alpine / containers)
+  ansible.builtin.debug:
+    msg: "Non-systemd init detected ({{ ia_harness_service_mgr | default('none') }}); use 'fzl-ai-memory--start' to launch ai-memory in background."
+  when: ia_harness_service_mgr | default('none') != 'systemd'
+
+- name: Install fzl-ai-memory double-dash dispatcher and symlinks
+  ansible.builtin.include_role:
+    name: ia_harness_common
+    tasks_from: install_dispatcher.yml
+  vars:
+    harness_spec: "{{ ai_memory_spec }}"

@@ -1,0 +1,42 @@
+---
+- name: Sync Machine-Scoped Skills Across All AI Harnesses
+  hosts: devmachines_workstations:localhost
+  gather_facts: true
+  tasks:
+    - name: Initialize shared AI harness context
+      ansible.builtin.include_role:
+        name: ia_harness_common
+
+    - name: Ensure all harness machine skill directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+        owner: "{{ real_user }}"
+      loop:
+        - "{{ real_user_home }}/.hermes/skills"
+        - "{{ real_user_home }}/.claude/skills"
+        - "{{ real_user_home }}/.gemini/config/skills"
+        - "{{ real_user_home }}/.gemini/skills"
+        - "{{ real_user_home }}/.agents/skills"
+        - "{{ real_user_home }}/.copilot/skills"
+        - "{{ real_user_home }}/.config/opencode/skills"
+      become: true
+
+    - name: Symlink every machine-scoped skill into all harness skill directories
+      ansible.builtin.file:
+        src: "{{ item[1] }}"
+        dest: "{{ item[0] }}/{{ item[1] | basename }}"
+        state: link
+        owner: "{{ real_user }}"
+        force: true
+      loop: "{{ [
+          real_user_home + '/.hermes/skills',
+          real_user_home + '/.claude/skills',
+          real_user_home + '/.gemini/config/skills',
+          real_user_home + '/.gemini/skills',
+          real_user_home + '/.agents/skills',
+          real_user_home + '/.copilot/skills',
+          real_user_home + '/.config/opencode/skills'
+        ] | product(ia_machine_skill_dirs) | list }}"
+      become: true

@@ -1,0 +1,25 @@
+---
+- name: Ensure Hermes Agent directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ real_user }}"
+  loop:
+    - "{{ hermes_home }}"
+    - "{{ hermes_home }}/skills"
+    - "{{ hermes_home }}/memory"
+    - "{{ hermes_home }}/sessions"
+    - "{{ hermes_home }}/logs"
+  become: true
+
+- name: Install Hermes Agent CLI via official installer
+  ansible.builtin.shell: "curl -fsSL {{ hermes_install_url }} | bash"
+  args:
+    executable: /bin/bash
+    creates: "{{ real_user_home }}/.local/bin/hermes"
+  environment:
+    PATH: "{{ real_user_home }}/.local/bin:{{ ansible_facts['env']['PATH'] | default('/usr/local/bin:/usr/bin:/bin') }}"
+    HOME: "{{ real_user_home }}"
+  become: true
+  become_user: "{{ real_user }}"

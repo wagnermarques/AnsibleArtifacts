@@ -1,0 +1,43 @@
+# OpenAI Codex CLI Configuration
+# Managed by Ansible (roles/ia_harness_codex)
+
+model = "{{ ia_providers.openai.default_model | default('gpt-4o') }}"
+
+[model_providers.ollama]
+name = "Ollama Local"
+base_url = "{{ ia_providers.ollama.openai_compat_base | default('http://localhost:11434/v1') }}"
+
+[model_providers.pitia]
+name = "Pitia UNESP"
+base_url = "{{ ia_providers.pitia.proxy_api_base | default('http://127.0.0.1:8787/v1') }}"
+
+[profiles.ollama]
+model_provider = "ollama"
+model = "{{ ia_providers.ollama.primary_model | default('qwen3.6:latest') }}"
+
+[profiles.pitia]
+model_provider = "pitia"
+model = "{{ ia_providers.pitia.default_model | default('gpt-5.6-Luna') }}"
+{% for srv_name, srv in ia_mcp_catalog.servers.items() %}
+{% if srv.enabled | default(true) %}
+
+[mcp_servers.{{ srv_name }}]
+{% if srv.transport == 'http' %}
+url = "{{ srv.url }}"
+{% else %}
+command = "{{ srv.command }}"
+args = {{ srv.args | to_json }}
+{% if srv.env_var is defined %}
+
+[mcp_servers.{{ srv_name }}.env]
+{% if srv.env_var == 'GITHUB_PERSONAL_ACCESS_TOKEN' %}
+{{ srv.env_var }} = "{{ ia_effective_github_token | default('') }}"
+{% elif srv.env_var == 'BRAVE_API_KEY' %}
+{{ srv.env_var }} = "{{ ia_effective_brave_key | default('') }}"
+{% elif srv.env_var == 'GOOGLE_MAPS_API_KEY' %}
+{{ srv.env_var }} = "{{ ia_effective_google_maps_key | default('') }}"
+{% endif %}
+{% endif %}
+{% endif %}
+{% endif %}
+{% endfor %}

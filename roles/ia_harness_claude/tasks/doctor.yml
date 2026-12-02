@@ -1,0 +1,28 @@
+---
+- name: Check Claude Code binary and configuration artifacts
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ real_user_home }}/.local/bin/claude"
+    - "{{ claude_home }}/CLAUDE.md"
+    - "{{ claude_home }}/skills"
+    - "{{ claude_settings_path }}"
+    - "{{ claude_mcp_json_path }}"
+    - "{{ ia_harness_bin_dir }}/fzl-claude"
+  register: claude_doctor_stats
+
+- name: Check claude CLI in PATH
+  ansible.builtin.command: which claude
+  register: claude_which
+  changed_when: false
+  failed_when: false
+
+- name: Display Claude Code doctor summary
+  ansible.builtin.debug:
+    msg:
+      - "Claude binary (~/.local/bin or PATH): {{ claude_doctor_stats.results[0].stat.exists or (claude_which.rc == 0) }}"
+      - "CLAUDE.md present: {{ claude_doctor_stats.results[1].stat.exists }}"
+      - "Claude skills dir present: {{ claude_doctor_stats.results[2].stat.exists }}"
+      - "settings.json present: {{ claude_doctor_stats.results[3].stat.exists }}"
+      - "~/.claude.json present: {{ claude_doctor_stats.results[4].stat.exists }}"
+      - "fzl-claude dispatcher present: {{ claude_doctor_stats.results[5].stat.exists }}"

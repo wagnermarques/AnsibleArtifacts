@@ -1,0 +1,38 @@
+---
+antigravity_version: "1.23.2-4781536860569600"
+antigravity_channel: "stable"
+antigravity_url: "https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/{{ antigravity_channel }}/{{ antigravity_version }}/linux-x64/Antigravity.tar.gz"
+
+tools_basedir: "{{ real_user_home }}/WORKING"
+ides_base_dir: "{{ tools_basedir }}/Progsativos/ides"
+antigravity_dir: "{{ ides_base_dir }}/antigravity"
+
+antigravity_keep_backup: true
+antigravity_ignore_running: false
+antigravity_cleanup_tmp: true
+antigravity_force_reinstall: false
+antigravity_archive_tmp: "/tmp/Antigravity-{{ antigravity_version }}.tar.gz"
+
+agy_cli_dir: "{{ real_user_home }}/.gemini/antigravity-cli"
+agy_settings_path: "{{ agy_cli_dir }}/settings.json"
+agy_global_config_dir: "{{ real_user_home }}/.gemini/config"
+agy_skills_dir: "{{ agy_global_config_dir }}/skills"
+agy_rules_file: "{{ agy_global_config_dir }}/GEMINI.md"
+
+antigravity_spec:
+  name: "antigravity"
+  display_name: "Antigravity IDE & CLI"
+  binary: "{{ antigravity_dir }}/bin/antigravity"
+  alt_binaries:
+    - "antigravity"
+    - "agy"
+  run_mode: "gui"
+  config_dir: "{{ agy_cli_dir }}"
+  config_file: "{{ agy_settings_path }}"
+  rules_file: "{{ agy_rules_file }}"
+  skills_dir: "{{ agy_skills_dir }}"
+  mcp_file: "{{ real_user_home }}/.gemini/settings.json"
+  project_rules_rel: "GEMINI.md"
+  project_skills_rel: ".gemini/skills"
+  log_file: "{{ real_user_home }}/.cache/antigravity/antigravity.log"
+  doctor_cmd: ""

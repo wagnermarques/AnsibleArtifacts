@@ -1,0 +1,13 @@
+---
+- name: Update Gemini CLI Harness
+  hosts: devmachines_workstations:localhost
+  gather_facts: true
+  tasks:
+    - name: Initialize shared AI harness context
+      ansible.builtin.include_role:
+        name: ia_harness_common
+
+    - name: Update Gemini CLI
+      ansible.builtin.include_role:
+        name: ia_harness_gemini
+        tasks_from: update.yml

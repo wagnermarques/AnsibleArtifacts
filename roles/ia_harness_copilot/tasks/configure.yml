@@ -1,0 +1,45 @@
+---
+- name: Ensure ~/.copilot and skills directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ real_user }}"
+  loop:
+    - "{{ copilot_home }}"
+    - "{{ copilot_skills_dir }}"
+  become: true
+
+- name: Symlink machine-scoped skills into ~/.copilot/skills
+  ansible.builtin.file:
+    src: "{{ item }}"
+    dest: "{{ copilot_skills_dir }}/{{ item | basename }}"
+    state: link
+    owner: "{{ real_user }}"
+    force: true
+  loop: "{{ ia_machine_skill_dirs }}"
+  become: true
+
+- name: Deploy ~/.copilot/copilot-instructions.md from canonical machine rules
+  ansible.builtin.template:
+    src: copilot-instructions.md.j2
+    dest: "{{ copilot_rules_file }}"
+    mode: '0644'
+    owner: "{{ real_user }}"
+  become: true
+
+- name: Deploy ~/.copilot/mcp-config.json from canonical MCP catalog
+  ansible.builtin.template:
+    src: mcp-config.json.j2
+    dest: "{{ copilot_mcp_file }}"
+    mode: '0600'
+    owner: "{{ real_user }}"
+  no_log: true
+  become: true
+
+- name: Install fzl-copilot double-dash dispatcher and symlinks
+  ansible.builtin.include_role:
+    name: ia_harness_common
+    tasks_from: install_dispatcher.yml
+  vars:
+    harness_spec: "{{ copilot_spec }}"

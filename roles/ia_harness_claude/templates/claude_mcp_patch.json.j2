@@ -1,0 +1,31 @@
+{
+  "autoUpdaterStatus": "{{ claude_auto_updater_status | default('enabled') }}",
+  "hasCompletedOnboarding": true,
+  "mcpServers": {
+{% set enabled_srvs = [] %}
+{% for srv_name, srv in ia_mcp_catalog.servers.items() %}
+{% if srv.enabled | default(true) %}
+{% set _ = enabled_srvs.append((srv_name, srv)) %}
+{% endif %}
+{% endfor %}
+{% for srv_name, srv in enabled_srvs %}
+    "{{ srv_name }}": {% if srv.transport == 'http' %}{
+      "type": "http",
+      "url": "{{ srv.url }}"
+    }{% else %}{
+      "command": "{{ srv.command }}",
+      "args": {{ srv.args | to_json }}{% if srv.env_var is defined %},
+      "env": {
+{% if srv.env_var == 'GITHUB_PERSONAL_ACCESS_TOKEN' %}
+        "{{ srv.env_var }}": "{{ ia_effective_github_token | default('') }}"
+{% elif srv.env_var == 'BRAVE_API_KEY' %}
+        "{{ srv.env_var }}": "{{ ia_effective_brave_key | default('') }}"
+{% elif srv.env_var == 'GOOGLE_MAPS_API_KEY' %}
+        "{{ srv.env_var }}": "{{ ia_effective_google_maps_key | default('') }}"
+{% endif %}
+      }{% endif %}
+    }{% endif %}{% if not loop.last %},
+{% endif %}
+{% endfor %}
+  }
+}

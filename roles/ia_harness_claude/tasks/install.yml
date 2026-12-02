@@ -1,0 +1,30 @@
+---
+- name: Ensure ~/.claude directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ real_user }}"
+  loop:
+    - "{{ claude_home }}"
+    - "{{ claude_home }}/skills"
+  become: true
+
+- name: Install Claude Code native binary (Fedora / Debian / Ubuntu)
+  ansible.builtin.shell: "curl -fsSL {{ claude_install_url }} | bash"
+  args:
+    executable: /bin/bash
+    creates: "{{ real_user_home }}/.local/bin/claude"
+  environment:
+    PATH: "{{ real_user_home }}/.local/bin:{{ ansible_facts['env']['PATH'] | default('/usr/local/bin:/usr/bin:/bin') }}"
+    HOME: "{{ real_user_home }}"
+  when: not (ia_harness_is_alpine | default(false) | bool)
+  become: true
+  become_user: "{{ real_user }}"
+
+- name: Install Claude Code via npm on Alpine (musl portable fallback)
+  ansible.builtin.command: "npm install -g {{ claude_npm_package }}"
+  args:
+    creates: "/usr/local/bin/claude"
+  when: ia_harness_is_alpine | default(false) | bool
+  become: true

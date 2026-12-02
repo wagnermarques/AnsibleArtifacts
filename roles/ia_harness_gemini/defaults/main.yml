@@ -1,0 +1,25 @@
+---
+gemini_npm_package: "@google/gemini-cli"
+gemini_home: "{{ real_user_home }}/.gemini"
+gemini_settings_path: "{{ gemini_home }}/settings.json"
+gemini_rules_file: "{{ gemini_home }}/GEMINI.md"
+gemini_skills_dir: "{{ gemini_home }}/skills"
+gemini_configure_mcp: true
+
+gemini_spec:
+  name: "gemini"
+  display_name: "Gemini CLI"
+  binary: "gemini"
+  alt_binaries:
+    - "/usr/local/bin/gemini"
+    - "{{ real_user_home }}/.npm-global/bin/gemini"
+  run_mode: "cli"
+  config_dir: "{{ gemini_home }}"
+  config_file: "{{ gemini_settings_path }}"
+  rules_file: "{{ gemini_rules_file }}"
+  skills_dir: "{{ gemini_skills_dir }}"
+  mcp_file: "{{ gemini_settings_path }}"
+  project_rules_rel: "GEMINI.md"
+  project_skills_rel: ".gemini/skills"
+  log_file: "{{ real_user_home }}/.cache/ia-harness/gemini.log"
+  doctor_cmd: "gemini --version || npm list -g @google/gemini-cli"

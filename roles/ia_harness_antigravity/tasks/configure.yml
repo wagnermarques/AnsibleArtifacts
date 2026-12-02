@@ -1,0 +1,84 @@
+---
+- name: Ensure Antigravity configuration and skill directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ real_user }}"
+  loop:
+    - "{{ agy_cli_dir }}"
+    - "{{ agy_global_config_dir }}"
+    - "{{ agy_skills_dir }}"
+    - "{{ real_user_home }}/.cache/antigravity"
+  become: true
+
+- name: Symlink machine-scoped skills into Antigravity global skills directory
+  ansible.builtin.file:
+    src: "{{ item }}"
+    dest: "{{ agy_skills_dir }}/{{ item | basename }}"
+    state: link
+    owner: "{{ real_user }}"
+    force: true
+  loop: "{{ ia_machine_skill_dirs }}"
+  become: true
+
+- name: Deploy Antigravity global GEMINI.md rules
+  ansible.builtin.template:
+    src: GEMINI.md.j2
+    dest: "{{ agy_rules_file }}"
+    mode: '0644'
+    owner: "{{ real_user }}"
+  become: true
+
+- name: Check if Antigravity settings.json already exists
+  ansible.builtin.stat:
+    path: "{{ agy_settings_path }}"
+  register: agy_settings_stat
+
+- name: Read existing Antigravity settings.json if present
+  ansible.builtin.slurp:
+    path: "{{ agy_settings_path }}"
+  register: agy_settings_slurp
+  when: agy_settings_stat.stat.exists
+
+- name: Build canonical Antigravity command policy lists (without unsupported write_file globs)
+  ansible.builtin.set_fact:
+    agy_current_settings: >-
+      {{
+        (agy_settings_slurp.content | b64decode | from_json)
+        if (agy_settings_stat.stat.exists and agy_settings_slurp.content is defined and (agy_settings_slurp.content | b64decode | trim != ''))
+        else {'allowNonWorkspaceAccess': true, 'permissions': {'allow': [], 'ask': [], 'deny': []}}
+      }}
+    agy_allow_entries: "{{ (ia_policy.allow_commands | map('regex_replace', '^(.*)$', 'command(\\1)') | list) + (ia_policy.antigravity_extra_allow | default([])) }}"
+    agy_ask_entries: "{{ ia_policy.ask_commands | map('regex_replace', '^(.*)$', 'command(\\1)') | list }}"
+    agy_deny_entries: "{{ ia_policy.deny_commands | map('regex_replace', '^(.*)$', 'command(\\1)') | list }}"
+
+- name: Merge canonical permissions into Antigravity settings.json
+  ansible.builtin.set_fact:
+    agy_final_settings: >-
+      {{
+        agy_current_settings | combine({
+          'allowNonWorkspaceAccess': agy_current_settings.allowNonWorkspaceAccess | default(true),
+          'permissions': (agy_current_settings.permissions | default({})) | combine({
+            'allow': (((agy_current_settings.permissions | default({})).allow | default([])) + agy_allow_entries) | unique,
+            'ask': (((agy_current_settings.permissions | default({})).ask | default([])) + agy_ask_entries) | unique,
+            'deny': (((agy_current_settings.permissions | default({})).deny | default([])) + agy_deny_entries) | unique
+          })
+        }, recursive=True)
+      }}
+
+- name: Write merged Antigravity settings.json
+  ansible.builtin.copy:
+    dest: "{{ agy_settings_path }}"
+    content: "{{ agy_final_settings | to_nice_json(indent=2) }}\n"
+    mode: '0644'
+    owner: "{{ real_user }}"
+    backup: true
+  become: true
+
+- name: Install fzl-antigravity double-dash dispatcher and symlinks
+  ansible.builtin.include_role:
+    name: ia_harness_common
+    tasks_from: install_dispatcher.yml
+  vars:
+    harness_spec: "{{ antigravity_spec }}"

@@ -1,0 +1,29 @@
+---
+- name: Resolve ai-memory release architecture slug
+  ansible.builtin.set_fact:
+    ai_memory_arch: "{{ 'aarch64' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else 'x86_64' }}"
+
+- name: Download ai-memory release archive
+  ansible.builtin.get_url:
+    url: "https://github.com/akitaonrails/ai-memory/releases/download/v{{ ai_memory_version }}/ai-memory-linux-{{ ai_memory_arch }}.tar.gz"
+    dest: "/tmp/ai-memory-{{ ai_memory_version }}-linux-{{ ai_memory_arch }}.tar.gz"
+    mode: '0644'
+  register: ai_mem_dl
+  retries: 3
+  delay: 5
+  until: ai_mem_dl is success
+  become: true
+
+- name: Extract ai-memory binary to /usr/local/bin
+  ansible.builtin.command: "tar -xzf /tmp/ai-memory-{{ ai_memory_version }}-linux-{{ ai_memory_arch }}.tar.gz -C /usr/local/bin ./ai-memory"
+  args:
+    creates: /usr/local/bin/ai-memory
+  become: true
+
+- name: Ensure permissions on /usr/local/bin/ai-memory
+  ansible.builtin.file:
+    path: /usr/local/bin/ai-memory
+    mode: '0755'
+    owner: root
+    group: root
+  become: true

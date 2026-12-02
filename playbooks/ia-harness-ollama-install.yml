@@ -1,0 +1,13 @@
+---
+- name: Install Ollama Local LLM Harness
+  hosts: devmachines_workstations:localhost
+  gather_facts: true
+  tasks:
+    - name: Initialize shared AI harness context
+      ansible.builtin.include_role:
+        name: ia_harness_common
+
+    - name: Install Ollama
+      ansible.builtin.include_role:
+        name: ia_harness_ollama
+        tasks_from: install.yml

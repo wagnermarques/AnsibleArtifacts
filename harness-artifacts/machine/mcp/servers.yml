@@ -1,0 +1,55 @@
+---
+# Canonical MCP Server Catalog (Machine Scope)
+# Rendered into JSON/YAML/TOML per harness by ia-harness-*-configure.yml playbooks.
+
+ia_mcp_catalog:
+  servers:
+    github:
+      enabled: true
+      transport: stdio
+      command: npx
+      args: ["-y", "@modelcontextprotocol/server-github"]
+      npm_package: "@modelcontextprotocol/server-github"
+      env_var: GITHUB_PERSONAL_ACCESS_TOKEN
+      core: true
+
+    ai-memory:
+      enabled: true
+      transport: http
+      url: "http://127.0.0.1:49374/mcp"
+      timeout: 5000
+      core: true
+
+    fetch:
+      enabled: true
+      transport: stdio
+      command: npx
+      args: ["-y", "mcp-server-fetch-typescript"]
+      npm_package: "mcp-server-fetch-typescript"
+      core: false
+
+    sequential-thinking:
+      enabled: true
+      transport: stdio
+      command: npx
+      args: ["-y", "@modelcontextprotocol/server-sequential-thinking"]
+      npm_package: "@modelcontextprotocol/server-sequential-thinking"
+      core: false
+
+    brave-search:
+      enabled: true
+      transport: stdio
+      command: npx
+      args: ["-y", "@modelcontextprotocol/server-brave-search"]
+      npm_package: "@modelcontextprotocol/server-brave-search"
+      env_var: BRAVE_API_KEY
+      core: false
+
+    google-maps:
+      enabled: true
+      transport: stdio
+      command: npx
+      args: ["-y", "@modelcontextprotocol/server-google-maps"]
+      npm_package: "@modelcontextprotocol/server-google-maps"
+      env_var: GOOGLE_MAPS_API_KEY
+      core: false

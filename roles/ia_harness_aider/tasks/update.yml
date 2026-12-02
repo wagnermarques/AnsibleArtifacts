@@ -1,0 +1,11 @@
+---
+- name: Ensure Aider isolated venv exists before updating
+  ansible.builtin.include_tasks: install.yml
+
+- name: Upgrade aider-chat to latest in isolated virtual environment
+  ansible.builtin.pip:
+    name: "git+https://github.com/Aider-AI/aider.git"
+    state: latest
+    virtualenv: "{{ aider_venv_dir }}"
+  become: true
+  become_user: "{{ real_user }}"

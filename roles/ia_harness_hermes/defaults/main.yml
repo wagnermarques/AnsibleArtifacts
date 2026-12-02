@@ -1,0 +1,24 @@
+---
+hermes_install_url: "https://hermes-agent.nousresearch.com/install.sh"
+hermes_home: "{{ real_user_home }}/.hermes"
+hermes_force_config: false
+hermes_default_model: "{{ ia_providers.ollama.primary_model | default('qwen3.6:latest') }}"
+hermes_ollama_base_url: "{{ ia_providers.ollama.openai_compat_base | default('http://localhost:11434/v1') }}"
+hermes_pitia_base_url: "{{ ia_providers.pitia.proxy_api_base | default('http://127.0.0.1:8787/v1') }}"
+
+hermes_spec:
+  name: "hermes"
+  display_name: "Hermes Agent (Nous Research)"
+  binary: "{{ real_user_home }}/.local/bin/hermes"
+  alt_binaries:
+    - "hermes"
+  run_mode: "cli"
+  config_dir: "{{ hermes_home }}"
+  config_file: "{{ hermes_home }}/config.yaml"
+  rules_file: "{{ hermes_home }}/memory/USER.md"
+  skills_dir: "{{ hermes_home }}/skills"
+  mcp_file: "{{ hermes_home }}/config.yaml"
+  project_rules_rel: "AGENTS.md"
+  project_skills_rel: ".hermes/skills"
+  log_file: "{{ hermes_home }}/logs/agent.log"
+  doctor_cmd: "hermes doctor"

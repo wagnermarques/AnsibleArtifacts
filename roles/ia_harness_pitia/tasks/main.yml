@@ -1,0 +1,12 @@
+---
+- name: Install Pitia UNESP CLI and Proxy
+  ansible.builtin.include_tasks: install.yml
+  tags: [pitia, install]
+
+- name: Configure Pitia UNESP Proxy service and fzl-pitia--* commands
+  ansible.builtin.include_tasks: configure.yml
+  tags: [pitia, configure]
+
+- name: Run Pitia UNESP diagnostics
+  ansible.builtin.include_tasks: doctor.yml
+  tags: [pitia, doctor]

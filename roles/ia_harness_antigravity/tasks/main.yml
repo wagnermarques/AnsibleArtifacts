@@ -1,0 +1,12 @@
+---
+- name: Install Antigravity IDE harness
+  ansible.builtin.include_tasks: install.yml
+  tags: [antigravity, install]
+
+- name: Configure Antigravity IDE & CLI harness (permissions, skills, GEMINI.md, fzl-antigravity)
+  ansible.builtin.include_tasks: configure.yml
+  tags: [antigravity, configure]
+
+- name: Run Antigravity IDE & CLI diagnostics
+  ansible.builtin.include_tasks: doctor.yml
+  tags: [antigravity, doctor]

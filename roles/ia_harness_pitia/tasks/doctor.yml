@@ -1,0 +1,28 @@
+---
+- name: Check Pitia binaries, token, and dispatcher
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /usr/local/bin/pitia
+    - /usr/local/bin/pitia-token
+    - /usr/local/bin/pitia-proxy
+    - "{{ pitia_token_file }}"
+    - "{{ ia_harness_bin_dir }}/fzl-pitia"
+  register: pitia_doctor_stats
+
+- name: Probe pitia-proxy HTTP port
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ pitia_proxy_port }}/v1/models"
+    timeout: 5
+  register: pitia_proxy_check
+  failed_when: false
+
+- name: Display Pitia doctor summary
+  ansible.builtin.debug:
+    msg:
+      - "pitia CLI present: {{ pitia_doctor_stats.results[0].stat.exists }}"
+      - "pitia-token present: {{ pitia_doctor_stats.results[1].stat.exists }}"
+      - "pitia-proxy present: {{ pitia_doctor_stats.results[2].stat.exists }}"
+      - "JWT token file present: {{ pitia_doctor_stats.results[3].stat.exists }}"
+      - "fzl-pitia dispatcher present: {{ pitia_doctor_stats.results[4].stat.exists }}"
+      - "pitia-proxy (127.0.0.1:{{ pitia_proxy_port }}) status: {{ pitia_proxy_check.status | default('down') }}"

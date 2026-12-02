@@ -1,0 +1,15 @@
+# Global Claude Code Guidelines (Machine Scope)
+# Managed by Ansible (roles/ia_harness_claude) from harness-artifacts/machine/
+
+{{ ia_core_rules }}
+
+## Centralized Machine Skills ({{ claude_home }}/skills)
+{% for skill_dir in ia_machine_skill_dirs %}
+- `{{ skill_dir | basename }}`: `{{ claude_home }}/skills/{{ skill_dir | basename }}/SKILL.md`
+{% endfor %}
+
+## Project Initialization
+To apply project-scoped rules (`CLAUDE.md`) and skills (`.claude/skills/`) inside any repository, run:
+```bash
+fzl-claude--init-project [profile]
+```

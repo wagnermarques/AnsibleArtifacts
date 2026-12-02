@@ -1,0 +1,13 @@
+---
+- name: Update Antigravity IDE Harness
+  hosts: devmachines_workstations:localhost
+  gather_facts: true
+  tasks:
+    - name: Initialize shared AI harness context
+      ansible.builtin.include_role:
+        name: ia_harness_common
+
+    - name: Update Antigravity IDE
+      ansible.builtin.include_role:
+        name: ia_harness_antigravity
+        tasks_from: update.yml

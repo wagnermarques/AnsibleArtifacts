@@ -1,0 +1,4 @@
+---
+- name: Update GitHub Copilot CLI to latest via npm
+  ansible.builtin.command: "npm install -g {{ copilot_npm_package }}@latest"
+  become: true

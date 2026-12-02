@@ -1,0 +1,38 @@
+---
+ollama_api_base: "{{ ia_providers.ollama.api_base | default('http://localhost:11434') }}"
+ollama_models: "{{ ia_providers.ollama.default_models | default(['qwen3.6:latest', 'gemma4:12b', 'qwen2.5:7b']) }}"
+ollama_pull_models: true
+ollama_bashrc_file: "{{ real_user_home }}/.bashrc_ai_tools"
+
+ollama_spec:
+  name: "ollama"
+  display_name: "Ollama Local LLM Engine"
+  binary: "ollama"
+  alt_binaries:
+    - "/usr/local/bin/ollama"
+    - "/usr/bin/ollama"
+  run_mode: "service"
+  service_name: "ollama.service"
+  start_cmd: "ollama serve"
+  stop_cmd: "pkill -f 'ollama serve'"
+  config_dir: "{{ real_user_home }}/.ollama"
+  config_file: "{{ ollama_bashrc_file }}"
+  rules_file: ""
+  skills_dir: ""
+  mcp_file: ""
+  log_file: "{{ real_user_home }}/.cache/ia-harness/ollama.log"
+  doctor_cmd: "ollama --version && ollama list"
+  extra_actions:
+    - models
+    - pull
+  actions:
+    - run
+    - start
+    - stop
+    - status
+    - doctor
+    - update
+    - sync-machine
+    - logs
+    - models
+    - pull

@@ -1,0 +1,25 @@
+---
+- name: Check ollama binary in PATH
+  ansible.builtin.command: which ollama
+  register: ollama_which
+  changed_when: false
+  failed_when: false
+
+- name: Query Ollama API endpoint
+  ansible.builtin.uri:
+    url: "{{ ollama_api_base }}/api/tags"
+    timeout: 5
+  register: ollama_api_check
+  failed_when: false
+
+- name: Check fzl-ollama dispatcher
+  ansible.builtin.stat:
+    path: "{{ ia_harness_bin_dir }}/fzl-ollama"
+  register: ollama_disp_stat
+
+- name: Display Ollama doctor summary
+  ansible.builtin.debug:
+    msg:
+      - "ollama binary in PATH: {{ ollama_which.rc == 0 }}"
+      - "Ollama API ({{ ollama_api_base }}) status: {{ ollama_api_check.status | default('unreachable') }}"
+      - "fzl-ollama dispatcher present: {{ ollama_disp_stat.stat.exists }}"

@@ -17,10 +17,18 @@ BACKUP_PATHS=()
 
 # Array of potential config paths based on the tools installed in the environment
 POTENTIAL_PATHS=(
+    ".hermes"
     ".gemini"
     ".claude"
     ".claude.json"
+    ".codex"
+    ".copilot"
+    ".agents"
+    ".config/agents"
+    ".config/ai-memory"
+    ".config/pitia"
     ".config/claude"
+    ".config/Claude"
     ".config/github-copilot"
     ".config/github-copilot-cli"
     ".config/shell_gpt"
@@ -33,6 +41,7 @@ POTENTIAL_PATHS=(
     ".config/v0"
     ".aider.conf.yml"
     ".aider.chat.history.md"
+    ".bashrc_ai_tools"
     ".env" # Local API keys if stored here
 )
 

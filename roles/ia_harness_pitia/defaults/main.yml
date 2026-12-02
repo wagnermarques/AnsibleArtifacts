@@ -1,0 +1,37 @@
+---
+pitia_url: "{{ ia_providers.pitia.url | default('https://pitia.unesp.br') }}"
+pitia_proxy_port: "{{ ia_providers.pitia.proxy_port | default(8787) }}"
+pitia_default_model: "{{ ia_providers.pitia.default_model | default('gpt-5.6-Luna') }}"
+enable_pitia_user_service: true
+pitia_config_dir: "{{ real_user_home }}/.config/pitia"
+pitia_token_file: "{{ pitia_config_dir }}/token"
+
+pitia_spec:
+  name: "pitia"
+  display_name: "Pitia UNESP AI Proxy & CLI"
+  binary: "/usr/local/bin/pitia"
+  alt_binaries:
+    - "pitia"
+  run_mode: "service"
+  service_name: "pitia-proxy.service"
+  start_cmd: "/usr/local/bin/pitia-proxy"
+  stop_cmd: "pkill -f pitia-proxy"
+  config_dir: "{{ pitia_config_dir }}"
+  config_file: "{{ pitia_token_file }}"
+  rules_file: ""
+  skills_dir: ""
+  mcp_file: ""
+  log_file: "{{ real_user_home }}/.cache/ia-harness/pitia-proxy.log"
+  doctor_cmd: "pitia-token status || true"
+  extra_actions:
+    - token
+  actions:
+    - run
+    - start
+    - stop
+    - status
+    - doctor
+    - update
+    - sync-machine
+    - logs
+    - token

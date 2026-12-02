@@ -1,0 +1,31 @@
+---
+- name: Check Hermes binary and key artifacts
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ real_user_home }}/.local/bin/hermes"
+    - "{{ hermes_home }}/config.yaml"
+    - "{{ hermes_home }}/memory/USER.md"
+    - "{{ hermes_home }}/skills"
+    - "{{ ia_harness_bin_dir }}/fzl-hermes"
+  register: hermes_doctor_stats
+
+- name: Run native hermes doctor check (best-effort)
+  ansible.builtin.command: "{{ real_user_home }}/.local/bin/hermes doctor"
+  environment:
+    HOME: "{{ real_user_home }}"
+  register: hermes_native_doctor
+  changed_when: false
+  failed_when: false
+  become: true
+  become_user: "{{ real_user }}"
+
+- name: Display Hermes Agent doctor summary
+  ansible.builtin.debug:
+    msg:
+      - "Hermes CLI binary present: {{ hermes_doctor_stats.results[0].stat.exists }}"
+      - "Hermes config.yaml present: {{ hermes_doctor_stats.results[1].stat.exists }}"
+      - "Hermes USER.md present: {{ hermes_doctor_stats.results[2].stat.exists }}"
+      - "Hermes skills dir present: {{ hermes_doctor_stats.results[3].stat.exists }}"
+      - "fzl-hermes dispatcher present: {{ hermes_doctor_stats.results[4].stat.exists }}"
+      - "Native doctor rc={{ hermes_native_doctor.rc | default('skipped') }}"

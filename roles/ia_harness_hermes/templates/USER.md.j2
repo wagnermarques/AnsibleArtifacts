@@ -1,0 +1,9 @@
+# Hermes User & Global Machine Rules
+# Managed by Ansible (roles/ia_harness_hermes) from harness-artifacts/machine/rules/core-rules.md
+
+{{ ia_core_rules }}
+
+## Hermes-Specific Conventions
+- Machine skills directory: `{{ hermes_home }}/skills`
+- Persistent agent memory directory: `{{ hermes_home }}/memory`
+- To apply project-scoped rules/skills inside a repository, run `fzl-hermes--init-project [profile]`.

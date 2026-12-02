@@ -1,0 +1,15 @@
+# Global Gemini CLI Guidelines (Machine Scope)
+# Managed by Ansible (roles/ia_harness_gemini) from harness-artifacts/machine/
+
+{{ ia_core_rules }}
+
+## Machine Skills ({{ gemini_skills_dir }})
+{% for skill_dir in ia_machine_skill_dirs %}
+- `{{ skill_dir | basename }}`: `{{ gemini_skills_dir }}/{{ skill_dir | basename }}/SKILL.md`
+{% endfor %}
+
+## Project Initialization
+To apply project-scoped `GEMINI.md` and `.gemini/skills/` inside any repository, run:
+```bash
+fzl-gemini--init-project [profile]
+```

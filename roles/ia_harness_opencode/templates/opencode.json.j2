@@ -1,0 +1,38 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "{{ opencode_default_model | default('openrouter/anthropic/claude-3.5-sonnet') }}",
+  "theme": "{{ opencode_theme | default('auto') }}"{% if ia_effective_openrouter_key | default('') != '' and ia_effective_openrouter_key != 'your_openrouter_api_key_here' %},
+  "providers": {
+    "openrouter": {
+      "apiKey": "{{ ia_effective_openrouter_key }}"
+    }
+  }{% endif %},
+  "mcpServers": {
+{% set enabled_srvs = [] %}
+{% for srv_name, srv in ia_mcp_catalog.servers.items() %}
+{% if srv.enabled | default(true) %}
+{% set _ = enabled_srvs.append((srv_name, srv)) %}
+{% endif %}
+{% endfor %}
+{% for srv_name, srv in enabled_srvs %}
+    "{{ srv_name }}": {% if srv.transport == 'http' %}{
+      "type": "remote",
+      "url": "{{ srv.url }}",
+      "enabled": true
+    }{% else %}{
+      "command": "{{ srv.command }}",
+      "args": {{ srv.args | to_json }}{% if srv.env_var is defined %},
+      "env": {
+{% if srv.env_var == 'GITHUB_PERSONAL_ACCESS_TOKEN' %}
+        "{{ srv.env_var }}": "{{ ia_effective_github_token | default('') }}"
+{% elif srv.env_var == 'BRAVE_API_KEY' %}
+        "{{ srv.env_var }}": "{{ ia_effective_brave_key | default('') }}"
+{% elif srv.env_var == 'GOOGLE_MAPS_API_KEY' %}
+        "{{ srv.env_var }}": "{{ ia_effective_google_maps_key | default('') }}"
+{% endif %}
+      }{% endif %}
+    }{% endif %}{% if not loop.last %},
+{% endif %}
+{% endfor %}
+  }
+}

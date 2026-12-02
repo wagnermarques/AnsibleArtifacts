@@ -1,0 +1,36 @@
+---
+- name: Check if Hermes CLI is already installed
+  ansible.builtin.stat:
+    path: "{{ real_user_home }}/.local/bin/hermes"
+  register: hermes_bin_stat
+
+- name: Update Hermes Agent via native updater
+  ansible.builtin.command: "{{ real_user_home }}/.local/bin/hermes update"
+  environment:
+    PATH: "{{ real_user_home }}/.local/bin:{{ ansible_facts['env']['PATH'] | default('/usr/local/bin:/usr/bin:/bin') }}"
+    HOME: "{{ real_user_home }}"
+  when: hermes_bin_stat.stat.exists
+  register: hermes_update_res
+  failed_when: false
+  become: true
+  become_user: "{{ real_user }}"
+
+- name: Fallback to official Hermes installer if native update failed or binary missing
+  ansible.builtin.shell: "curl -fsSL {{ hermes_install_url }} | bash"
+  args:
+    executable: /bin/bash
+  environment:
+    PATH: "{{ real_user_home }}/.local/bin:{{ ansible_facts['env']['PATH'] | default('/usr/local/bin:/usr/bin:/bin') }}"
+    HOME: "{{ real_user_home }}"
+  when: (not hermes_bin_stat.stat.exists) or (hermes_update_res.rc | default(1) != 0)
+  become: true
+  become_user: "{{ real_user }}"
+
+- name: Migrate Hermes configuration schema if needed
+  ansible.builtin.command: "{{ real_user_home }}/.local/bin/hermes config migrate"
+  environment:
+    HOME: "{{ real_user_home }}"
+  failed_when: false
+  changed_when: false
+  become: true
+  become_user: "{{ real_user }}"

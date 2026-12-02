@@ -1,0 +1,115 @@
+---
+- name: Skip Antigravity Desktop IDE binary update on Alpine (musl/headless)
+  ansible.builtin.debug:
+    msg: "Antigravity Desktop IDE requires glibc/GUI; skipping binary update on Alpine."
+  when: ia_harness_is_alpine | default(false) | bool
+
+- name: Update Antigravity Desktop IDE safely with backup (Fedora / Debian / Ubuntu)
+  when: not (ia_harness_is_alpine | default(false) | bool)
+  block:
+    - name: Check if Antigravity IDE is currently running
+      ansible.builtin.command:
+        cmd: pgrep -f "{{ antigravity_dir }}/antigravity"
+      register: antigravity_running_check
+      failed_when: false
+      changed_when: false
+
+    - name: Abort update if Antigravity IDE is currently running
+      ansible.builtin.fail:
+        msg: >-
+          Antigravity IDE appears to be running ({{ antigravity_dir }}/antigravity).
+          Please close all Antigravity instances before updating to avoid workspace corruption,
+          or rerun with '-e antigravity_ignore_running=true'.
+      when:
+        - antigravity_running_check.rc == 0
+        - not (antigravity_ignore_running | bool)
+
+    - name: Ensure parent IDEs directory exists
+      ansible.builtin.file:
+        path: "{{ ides_base_dir }}"
+        state: directory
+        mode: '0755'
+        owner: "{{ real_user }}"
+      become: true
+
+    - name: Download Antigravity IDE archive to temporary location
+      ansible.builtin.get_url:
+        url: "{{ antigravity_url }}"
+        dest: "{{ antigravity_archive_tmp }}"
+        mode: '0644'
+        timeout: 120
+      register: antigravity_dl_result
+      retries: 3
+      delay: 5
+      until: antigravity_dl_result is success
+
+    - name: Check if existing Antigravity IDE installation exists
+      ansible.builtin.stat:
+        path: "{{ antigravity_dir }}/bin/antigravity"
+      register: existing_antigravity_stat
+
+    - name: Set timestamped backup directory
+      ansible.builtin.set_fact:
+        antigravity_backup_dir: "{{ antigravity_dir }}.bak-{{ ansible_facts['date_time']['date'] }}-{{ ansible_facts['date_time']['hour'] }}{{ ansible_facts['date_time']['minute'] }}{{ ansible_facts['date_time']['second'] }}"
+
+    - name: Backup existing Antigravity IDE installation before update
+      ansible.builtin.command:
+        cmd: mv "{{ antigravity_dir }}" "{{ antigravity_backup_dir }}"
+      when:
+        - existing_antigravity_stat.stat.exists
+        - antigravity_keep_backup | bool
+      become: true
+
+    - name: Remove old Antigravity IDE installation when backup is disabled
+      ansible.builtin.file:
+        path: "{{ antigravity_dir }}"
+        state: absent
+      when:
+        - existing_antigravity_stat.stat.exists
+        - not (antigravity_keep_backup | bool)
+      become: true
+
+    - name: Create clean Antigravity IDE target directory
+      ansible.builtin.file:
+        path: "{{ antigravity_dir }}"
+        state: directory
+        mode: '0755'
+        owner: "{{ real_user }}"
+      become: true
+
+    - name: Extract new Antigravity IDE archive into target directory
+      ansible.builtin.unarchive:
+        src: "{{ antigravity_archive_tmp }}"
+        dest: "{{ antigravity_dir }}"
+        remote_src: true
+        extra_opts: ["--strip-components=1"]
+        owner: "{{ real_user }}"
+      become: true
+
+    - name: Create Desktop Entry for Antigravity IDE
+      ansible.builtin.copy:
+        dest: /usr/share/applications/fzl-antigravity.desktop
+        content: |
+          [Desktop Entry]
+          Name=Antigravity IDE
+          Comment=Antigravity AI-Powered IDE
+          Exec={{ antigravity_dir }}/bin/antigravity %F
+          Icon={{ antigravity_dir }}/resources/app/resources/linux/code.png
+          Terminal=false
+          Type=Application
+          Categories=Development;IDE;
+        mode: '0644'
+      become: true
+
+    - name: Remove temporary Antigravity IDE archive
+      ansible.builtin.file:
+        path: "{{ antigravity_archive_tmp }}"
+        state: absent
+      when: antigravity_cleanup_tmp | bool
+
+    - name: Display Antigravity IDE update summary
+      ansible.builtin.debug:
+        msg:
+          - "Antigravity IDE updated: {{ antigravity_channel }} / {{ antigravity_version }}"
+          - "Install Dir: {{ antigravity_dir }}"
+          - "Backup Dir: {{ antigravity_backup_dir if (existing_antigravity_stat.stat.exists and (antigravity_keep_backup | bool)) else 'None' }}"
