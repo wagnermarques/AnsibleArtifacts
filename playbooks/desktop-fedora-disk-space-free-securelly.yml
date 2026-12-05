@@ -1,0 +1,174 @@
+---
+- name: Secure Disk Space Cleanup & Tool Setup on Fedora Desktop
+  hosts: devmachines_workstations:localhost
+  become: true
+  gather_facts: true
+
+  vars:
+    target_user: "{{ ansible_facts['env']['SUDO_USER'] | default(lookup('env', 'SUDO_USER')) | default(ansible_facts['env']['USER'] | default(lookup('env', 'USER'))) }}"
+    target_home: "{{ '/home/' + target_user if target_user != 'root' else ansible_facts['user_dir'] | default(lookup('env', 'HOME')) }}"
+
+  tasks:
+    # ----------------------------------------------------
+    # 0. OS ENVIRONMENT VERIFICATION
+    # ----------------------------------------------------
+    - name: Ensure target OS is Fedora / RedHat family
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['os_family'] == "RedHat" or ansible_facts['distribution'] == "Fedora"
+        fail_msg: "This playbook is tailored for Fedora / RedHat Linux workstations."
+
+    # ----------------------------------------------------
+    # 1. CAPTURE INITIAL DISK STATUS
+    # ----------------------------------------------------
+    - name: Record initial disk space status
+      ansible.builtin.command: df -h / "{{ target_home }}"
+      register: initial_disk_status
+      changed_when: false
+
+    # ----------------------------------------------------
+    # 2. INSTALL FZL STANDALONE CLEANUP COMMAND
+    # ----------------------------------------------------
+    - name: Install /usr/local/bin/fzl-desktop-disk-free-space-securelly script
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../templates/fzl-desktop-disk-free-space-securelly.j2"
+        dest: /usr/local/bin/fzl-desktop-disk-free-space-securelly
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Ensure convenience symlink fzl-desktop-disk-free-space-securely exists
+      ansible.builtin.file:
+        src: /usr/local/bin/fzl-desktop-disk-free-space-securelly
+        dest: /usr/local/bin/fzl-desktop-disk-free-space-securely
+        state: link
+        force: true
+
+    - name: Configure aliases in target user ~/.bashrc
+      ansible.builtin.lineinfile:
+        path: "{{ target_home }}/.bashrc"
+        line: "{{ item }}"
+        state: present
+        create: true
+        owner: "{{ target_user }}"
+        mode: '0644'
+      loop:
+        - "alias fzl-desktop-disk-free-space-securelly='/usr/local/bin/fzl-desktop-disk-free-space-securelly'"
+        - "alias fzl-desktop-disk-free-space-securely='/usr/local/bin/fzl-desktop-disk-free-space-securelly'"
+      when: target_user != 'root'
+
+    # ----------------------------------------------------
+    # 3. DIRECT SAFE CLEANUP EXECUTION
+    # ----------------------------------------------------
+    - name: Clean NPM cache if npm is installed
+      ansible.builtin.command: npm cache clean --force
+      become_user: "{{ target_user }}"
+      failed_when: false
+      changed_when: false
+
+    - name: Remove NPM cache folder if present
+      ansible.builtin.file:
+        path: "{{ target_home }}/.npm/_cacache"
+        state: absent
+
+    - name: Find Chrome on-device AI model directories
+      ansible.builtin.find:
+        paths: "{{ target_home }}/.config/google-chrome"
+        patterns: "OptGuideOnDeviceModel*"
+        file_type: directory
+      register: chrome_ai_models
+
+    - name: Remove Chrome on-device AI model directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ chrome_ai_models.files }}"
+
+    - name: Find Brave Service Worker CacheStorage directories
+      ansible.builtin.find:
+        paths: "{{ target_home }}/.config/BraveSoftware"
+        patterns: "CacheStorage"
+        file_type: directory
+        recurse: true
+      register: brave_sw_caches
+
+    - name: Remove Brave Service Worker CacheStorage directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ brave_sw_caches.files }}"
+
+    - name: Remove disposable user cache directories in ~/.cache
+      ansible.builtin.file:
+        path: "{{ target_home }}/.cache/{{ item }}"
+        state: absent
+      loop:
+        - "google-chrome"
+        - "BraveSoftware"
+        - "chromium"
+        - "mozilla"
+        - "pip"
+        - "uv"
+        - "tracker3"
+        - "thumbnails"
+        - "yarn"
+        - "electron"
+
+    - name: Remove Gradle build caches if present
+      ansible.builtin.file:
+        path: "{{ target_home }}/.gradle/caches"
+        state: absent
+
+    - name: Vacuum user systemd journal logs to 100M
+      ansible.builtin.command: journalctl --user --vacuum-size=100M
+      become_user: "{{ target_user }}"
+      failed_when: false
+      changed_when: false
+
+    - name: Vacuum system-wide systemd journal logs to 100M
+      ansible.builtin.command: journalctl --vacuum-size=100M
+      failed_when: false
+      changed_when: false
+
+    - name: Prune Docker containers, networks, and build cache if Docker is running
+      ansible.builtin.command: docker system prune -f
+      failed_when: false
+      changed_when: false
+
+    - name: Clean DNF packages cache
+      ansible.builtin.command: dnf clean packages
+      failed_when: false
+      changed_when: false
+
+    - name: Uninstall unused Flatpaks if flatpak is installed
+      ansible.builtin.shell: echo "y" | flatpak uninstall --unused -y
+      failed_when: false
+      changed_when: false
+
+    # ----------------------------------------------------
+    # 4. CAPTURE FINAL DISK STATUS & DISPLAY SUMMARY
+    # ----------------------------------------------------
+    - name: Record final disk space status
+      ansible.builtin.command: df -h / "{{ target_home }}"
+      register: final_disk_status
+      changed_when: false
+
+    - name: Display cleanup completion summary
+      ansible.builtin.debug:
+        msg:
+          - "========================================================="
+          - " 🧹 Secure Disk Cleanup completed successfully!"
+          - "========================================================="
+          - " - Target User: {{ target_user }} ({{ target_home }})"
+          - " - Standalone CLI: /usr/local/bin/fzl-desktop-disk-free-space-securelly"
+          - " - Bash Alias:     fzl-desktop-disk-free-space-securelly"
+          - "========================================================="
+          - "Initial Disk Usage:"
+          - "{{ initial_disk_status.stdout_lines }}"
+          - "---------------------------------------------------------"
+          - "Updated Disk Usage:"
+          - "{{ final_disk_status.stdout_lines }}"
+          - "========================================================="
+          - "Run 'fzl-desktop-disk-free-space-securelly --help' anytime"
+          - "to run this cleanup routinely."
+          - "========================================================="

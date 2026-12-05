@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# FZL Desktop Disk Space Free (Securely)
+# Managed by Ansible Artifacts - playbooks/desktop-fedora-disk-space-free-securelly.yml
+# ==============================================================================
+set -e
+
+SCRIPT_NAME="fzl-desktop-disk-free-space-securelly"
+
+# Resolve calling user and target home directory
+if [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != "root" ]; then
+    TARGET_USER="$SUDO_USER"
+    TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
+elif [ "$EUID" -ne 0 ]; then
+    TARGET_USER="$USER"
+    TARGET_HOME="$HOME"
+else
+    TARGET_USER="{{ target_user | default('wgn') }}"
+    TARGET_HOME="{{ target_home | default('/home/' + (target_user | default('wgn'))) }}"
+fi
+
+show_help() {
+    cat << EOF
+Usage: $SCRIPT_NAME [OPTIONS]
+
+Safely cleans temporary caches, build artifacts, browser AI models,
+and system logs without touching project sources, SDKs, or personal files.
+
+Options:
+  -h, --help       Show this help message and exit
+  -n, --dry-run    Simulate cleanup and report estimated disk savings
+  -v, --verbose    Show verbose output during file removals
+
+Targeted Cleanups:
+  1. NPM Cache (~/.npm/_cacache)
+  2. Google Chrome on-device AI model (~/.config/google-chrome/OptGuideOnDeviceModel)
+  3. Brave Service Worker cache (~/.config/BraveSoftware/.../Service Worker/CacheStorage)
+  4. Disposable caches in ~/.cache (Chrome, Brave, Chromium, Mozilla, pip, uv, tracker3, thumbnails)
+  5. Gradle build caches (~/.gradle/caches)
+  6. Docker unused containers, networks, and build cache (docker system prune)
+  7. Systemd journal logs (vacuumed to 100M)
+  8. DNF package cache and unused Flatpaks
+
+EOF
+}
+
+DRY_RUN=0
+VERBOSE=0
+
+for arg in "$@"; do
+    case "$arg" in
+        -h|--help)
+            show_help
+            exit 0
+            ;;
+        -n|--dry-run)
+            DRY_RUN=1
+            ;;
+        -v|--verbose)
+            VERBOSE=1
+            ;;
+        *)
+            echo "Unknown option: $arg"
+            show_help
+            exit 1
+            ;;
+    esac
+done
+
+echo "=============================================================================="
+echo " 🧹 FZL Secure Disk Space Cleaner"
+echo " Target User: $TARGET_USER ($TARGET_HOME)"
+if [ "$DRY_RUN" -eq 1 ]; then
+    echo " MODE: Dry-run (Simulation only - no files will be deleted)"
+fi
+echo "=============================================================================="
+
+# Initial disk snapshot
+echo ""
+echo "📊 Current Disk Usage (/ and /home):"
+df -h / "$TARGET_HOME" | awk 'NR==1 || !seen[$1]++'
+echo ""
+
+# Helper to run commands as the target user
+run_as_user() {
+    if [ "$EUID" -eq 0 ] && [ "$TARGET_USER" != "root" ]; then
+        su - "$TARGET_USER" -c "$*"
+    else
+        bash -c "$*"
+    fi
+}
+
+# Helper to remove directory or files safely
+safe_remove() {
+    local target="$1"
+    local desc="$2"
+
+    if [ -e "$target" ]; then
+        local size
+        size=$(du -sh "$target" 2>/dev/null | awk '{print $1}' || echo "unknown")
+        if [ "$DRY_RUN" -eq 1 ]; then
+            echo "  [DRY-RUN] Would remove $desc: $target ($size)"
+        else
+            echo "  [REMOVING] $desc ($size)..."
+            if [ "$VERBOSE" -eq 1 ]; then
+                rm -rfv "$target"
+            else
+                rm -rf "$target"
+            fi
+        fi
+    fi
+}
+
+echo "Starting cleanup operations..."
+echo "------------------------------------------------------------------------------"
+
+# 1. NPM Cache
+echo "1. Cleaning NPM Cache..."
+if command -v npm >/dev/null 2>&1; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo "  [DRY-RUN] Would run: npm cache clean --force"
+    else
+        run_as_user "npm cache clean --force >/dev/null 2>&1 || true"
+    fi
+fi
+safe_remove "$TARGET_HOME/.npm/_cacache" "NPM content cache"
+
+# 2. Chrome On-Device AI Model
+echo "2. Cleaning Chrome On-Device AI Model (OptGuideOnDeviceModel)..."
+for model_dir in "$TARGET_HOME/.config/google-chrome"/OptGuideOnDeviceModel*; do
+    if [ -d "$model_dir" ]; then
+        safe_remove "$model_dir" "Chrome on-device AI model"
+    fi
+done
+
+# 3. Brave Service Worker CacheStorage
+echo "3. Cleaning Brave Service Worker CacheStorage..."
+if [ -d "$TARGET_HOME/.config/BraveSoftware" ]; then
+    find "$TARGET_HOME/.config/BraveSoftware" -type d -path "*/Service Worker/CacheStorage" 2>/dev/null | while read -r sw_cache; do
+        safe_remove "$sw_cache" "Brave Service Worker CacheStorage"
+    done
+fi
+
+# 4. Disposable Caches in ~/.cache
+echo "4. Cleaning Disposable Caches in ~/.cache..."
+CACHE_DIRS=(
+    "$TARGET_HOME/.cache/google-chrome"
+    "$TARGET_HOME/.cache/BraveSoftware"
+    "$TARGET_HOME/.cache/chromium"
+    "$TARGET_HOME/.cache/mozilla"
+    "$TARGET_HOME/.cache/pip"
+    "$TARGET_HOME/.cache/uv"
+    "$TARGET_HOME/.cache/tracker3"
+    "$TARGET_HOME/.cache/thumbnails"
+    "$TARGET_HOME/.cache/yarn"
+    "$TARGET_HOME/.cache/electron"
+)
+
+for c_dir in "${CACHE_DIRS[@]}"; do
+    safe_remove "$c_dir" "User cache directory"
+done
+
+# 5. Gradle Build Caches
+echo "5. Cleaning Gradle Build Caches..."
+safe_remove "$TARGET_HOME/.gradle/caches" "Gradle caches"
+
+# 6. Docker Cleanup (Containers, networks, build cache)
+echo "6. Checking Docker Environment..."
+if command -v docker >/dev/null 2>&1; then
+    if docker info >/dev/null 2>&1; then
+        if [ "$DRY_RUN" -eq 1 ]; then
+            echo "  [DRY-RUN] Would execute: docker system prune -f"
+        else
+            echo "  [DOCKER] Running docker system prune -f..."
+            docker system prune -f 2>&1 | grep -E "Total reclaimed space|Deleted Containers|Deleted Networks" || true
+            docker builder prune -f >/dev/null 2>&1 || true
+        fi
+    else
+        echo "  [INFO] Docker service is not running or user lacks docker socket permissions; skipping."
+    fi
+else
+    echo "  [INFO] Docker is not installed; skipping."
+fi
+
+# 7. Systemd Journal Vacuuming
+echo "7. Vacuuming Systemd Journal Logs..."
+if [ "$DRY_RUN" -eq 1 ]; then
+    echo "  [DRY-RUN] Would vacuum user & system journal logs to 100M"
+else
+    run_as_user "journalctl --user --vacuum-size=100M >/dev/null 2>&1 || true"
+    if [ "$EUID" -eq 0 ]; then
+        journalctl --vacuum-size=100M >/dev/null 2>&1 || true
+    elif sudo -n true 2>/dev/null; then
+        sudo journalctl --vacuum-size=100M >/dev/null 2>&1 || true
+    else
+        echo "  [INFO] Sudo unavailable; skipped system-wide journal vacuum."
+    fi
+fi
+
+# 8. Package Managers & Flatpak
+echo "8. Cleaning Package Manager & Flatpak Caches..."
+if command -v dnf >/dev/null 2>&1; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo "  [DRY-RUN] Would run: dnf clean packages"
+    else
+        if [ "$EUID" -eq 0 ]; then
+            dnf clean packages >/dev/null 2>&1 || true
+        elif sudo -n true 2>/dev/null; then
+            sudo dnf clean packages >/dev/null 2>&1 || true
+        fi
+    fi
+fi
+
+if command -v flatpak >/dev/null 2>&1; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo "  [DRY-RUN] Would run: flatpak uninstall --unused -y"
+    else
+        echo "y" | flatpak uninstall --unused -y >/dev/null 2>&1 || true
+    fi
+fi
+
+echo "------------------------------------------------------------------------------"
+echo "✅ Cleanup Completed Successfully!"
+echo ""
+echo "📊 Updated Disk Usage (/ and /home):"
+df -h / "$TARGET_HOME" | awk 'NR==1 || !seen[$1]++'
+echo "=============================================================================="
+echo "💡 Optional Manual Reclamations to Consider:"
+echo " - Android Emulators (AVD): check '$TARGET_HOME/.android/avd'"
+echo " - Unused Docker Images: run 'docker images' and 'docker rmi <IMAGE_ID>'"
+echo " - Android SDK platforms: check '$TARGET_HOME/Android/Sdk'"
+echo "=============================================================================="
