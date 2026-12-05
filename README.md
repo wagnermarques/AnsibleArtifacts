@@ -259,6 +259,15 @@ fzl-rclone-status
 fzl-rclone-umount
 ```
 
+### 18. Secure Fedora Desktop Disk Space Cleaner
+Safely reclaims 20-30+ GB of disk space on Fedora workstations (especially Btrfs root/home partitions) by pruning disposable caches, Chrome on-device AI models (`OptGuideOnDeviceModel`), Brave Service Worker caches, Gradle and NPM caches, Docker build cache/containers, and systemd journal logs. Installs the standalone `fzl-desktop-disk-free-space-securelly` command.
+
+```bash
+ansible-playbook playbooks/desktop-fedora-disk-space-free-securelly.yml --ask-become-pass
+```
+
+
+
 
 
 
@@ -329,6 +338,7 @@ This project implements a custom pattern for starting manually installed applica
 | **Eclipse Papyrus UML** | `uml-papirus-install.yml` / `uml-papirus-update.yml` | `fzl-papyrus-start`, `fzl-papyrus`, `fzl-papyrus-logs` (and `fzl-papirus-*`) |
 | **AnyDesk** | `install-anydesk.yml` | `fzl-anydesk-start` |
 | **scrcpy** | `install-scrcpy.yml` | `fzl-scrcpy-start`, `fzl-scrcpy`, `fzl-scrcpy-tcpip` |
+<<<<<<< HEAD
 | **rclone Google Drive** | `desktop-rclone-gdrive-setup.yml` | `fzl-rclone-montar-e-espelhar`, `fzl-rclone-mount-and-mirror`, `fzl-rclone-mount`, `fzl-rclone-umount`, `fzl-rclone-mirror`, `fzl-rclone-status` |
 | **Ansible Playbook List** | `desktop-fzl-commands-setup.yml` | `fzl-ansible-artifacts--playbook-list` (or `fzl-playbook-list`) |
 | **Ansible Playbook Run** | `desktop-fzl-commands-setup.yml` | `fzl-ansible-artifacts--playbook-run` (or `fzl-playbook-run`) |
@@ -339,6 +349,9 @@ This project implements a custom pattern for starting manually installed applica
 | **Ansible Docs Viewer** | `desktop-fzl-commands-setup.yml` | `fzl-ansible-artifacts--docs` |
 | **Ansible Directory / Jump** | `desktop-fzl-commands-setup.yml` | `fzl-ansible-artifacts--dir`, `fzl-ansible-artifacts--cd` (`fzl-cd`) |
 | **Ansible CLI Suite Hub** | `desktop-fzl-commands-setup.yml` | `fzl-ansible-artifacts` (or `fzl-ansible`) |
+=======
+| **Secure Disk Cleaner** | `desktop-fedora-disk-space-free-securelly.yml` | `fzl-desktop-disk-free-space-securelly` |
+>>>>>>> 77ca613 (add fedora disk space playbook instructions in readme)
 
 
 ### How to use
