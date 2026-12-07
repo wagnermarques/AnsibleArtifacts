@@ -1,6 +1,18 @@
 ---
 # Shared base tasks for all AI harnesses (Fedora, Debian, Ubuntu, Alpine)
 
+# Role defaults are private to this role when it is loaded via include_role, so
+# export the shared ones as facts for the ia_harness_<name> roles included afterwards.
+- name: Export shared ia_harness defaults to the play
+  ansible.builtin.set_fact:
+    ia_harness_repo_dir: "{{ ia_harness_repo_dir }}"
+    ia_harness_artifacts_dir: "{{ ia_harness_artifacts_dir }}"
+    ia_harness_machine_dir: "{{ ia_harness_machine_dir }}"
+    ia_harness_projects_dir: "{{ ia_harness_projects_dir }}"
+    ia_harness_bin_dir: "{{ ia_harness_bin_dir }}"
+    ia_harness_standard_actions: "{{ ia_harness_standard_actions }}"
+  tags: [always]
+
 - name: Resolve real user and OS/init context
   ansible.builtin.set_fact:
     real_user: "{{ ansible_facts['env']['SUDO_USER'] | default(lookup('env', 'SUDO_USER')) | default(ansible_facts['user_id'], true) | default(lookup('env', 'USER'), true) }}"
