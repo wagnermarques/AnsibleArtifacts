@@ -284,6 +284,21 @@ run_harness_playbook() {
         echo "[ERRO] ansible-playbook não encontrado no PATH." >&2
         exit 1
     fi
+    # ansible.cfg (roles_path, inventory, become) is only picked up from the repo dir.
+    export ANSIBLE_CONFIG="${REPO_DIR}/ansible.cfg"
+    cd "$REPO_DIR"
+
+    # Ask for the sudo password automatically when it is needed and not already requested.
+    local arg ask_pass=true
+    for arg in "$@"; do
+        case "$arg" in
+            -K|--ask-become-pass|--become-password-file*) ask_pass=false ;;
+        esac
+    done
+    if [[ "$ask_pass" == true ]] && ! sudo -n true 2>/dev/null; then
+        set -- -K "$@"
+    fi
+
     exec ansible-playbook "$pb_path" "$@"
 }
 
@@ -524,8 +539,8 @@ case "$ACTION" in
         exit 1
         ;;
     pitia)
-        if command -v fzl-aider-pitia >/dev/null 2>&1; then
-            exec fzl-aider-pitia "$@"
+        if command -v "fzl-${HARNESS_NAME}-pitia" >/dev/null 2>&1; then
+            exec "fzl-${HARNESS_NAME}-pitia" "$@"
         fi
         do_run --pitia "$@"
         ;;

@@ -21,6 +21,15 @@ _fzl_ia_harness_complete() {
         fi
     fi
 
+    case "$base_cmd" in
+        fzl-hermes|fzl-aider) subcommands="${subcommands} pitia" ;;
+    esac
+
+    if [[ "$base_cmd" == *--pitia ]] || [[ "$prev" == "pitia" ]]; then
+        COMPREPLY=( $(compgen -W "--select --list-models --set-default --model --pitia-help -s -l -m" -- "${cur}") )
+        return 0
+    fi
+
     if [[ "$COMP_CWORD" -eq 1 && "$base_cmd" != *--* ]]; then
         COMPREPLY=( $(compgen -W "${subcommands}" -- "${cur}") )
         return 0
@@ -32,7 +41,8 @@ for _cmd in \
     fzl-aider fzl-gemini fzl-opencode fzl-ollama fzl-ai-memory fzl-pitia \
     fzl-hermes--init-project fzl-claude--init-project fzl-antigravity--init-project \
     fzl-copilot--init-project fzl-codex--init-project fzl-aider--init-project \
-    fzl-gemini--init-project fzl-opencode--init-project; do
+    fzl-gemini--init-project fzl-opencode--init-project \
+    fzl-hermes--pitia fzl-aider--pitia; do
     complete -F _fzl_ia_harness_complete "$_cmd"
 done
 unset _cmd

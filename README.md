@@ -320,7 +320,7 @@ This project implements a custom pattern for starting manually installed applica
 | **VS Code** | `devmachine-setup.yml` | `fzl-vscode-start` |
 | **DBeaver** | `devmachine-setup.yml` | `fzl-dbeaver-start` |
 | **DataGrip** | `devmachine-setup.yml` | `fzl-datagrip-start` |
-| **Hermes Agent** | `ia-harness-hermes-configure.yml` | `fzl-hermes`, `fzl-hermes--{run,status,doctor,update,sync-machine,init-project,skills,mcp}` |
+| **Hermes Agent** | `ia-harness-hermes-configure.yml` | `fzl-hermes`, `fzl-hermes--{run,status,doctor,update,sync-machine,init-project,skills,mcp,pitia}` |
 | **Claude Code** | `ia-harness-claude-configure.yml` | `fzl-claude`, `fzl-claude--{run,status,doctor,update,sync-machine,init-project,skills,mcp}` |
 | **Antigravity** | `ia-harness-antigravity-configure.yml` | `fzl-antigravity`, `fzl-antigravity--{start,stop,status,doctor,update,sync-machine,init-project,skills,mcp,logs}` |
 | **GitHub Copilot CLI** | `ia-harness-copilot-configure.yml` | `fzl-copilot`, `fzl-copilot--{run,status,doctor,update,sync-machine,init-project,skills,mcp}` |

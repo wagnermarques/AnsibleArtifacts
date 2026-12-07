@@ -4,7 +4,10 @@ hermes_home: "{{ real_user_home }}/.hermes"
 hermes_force_config: false
 hermes_default_model: "{{ ia_providers.ollama.primary_model | default('qwen3.6:latest') }}"
 hermes_ollama_base_url: "{{ ia_providers.ollama.openai_compat_base | default('http://localhost:11434/v1') }}"
-hermes_pitia_base_url: "{{ ia_providers.pitia.proxy_api_base | default('http://127.0.0.1:8787/v1') }}"
+hermes_pitia_proxy_port: "{{ ia_providers.pitia.proxy_port | default(8787) }}"
+hermes_pitia_base_url: "{{ ia_providers.pitia.proxy_api_base | default('http://127.0.0.1:' ~ hermes_pitia_proxy_port ~ '/v1') }}"
+hermes_pitia_default_model: "{{ ia_providers.pitia.default_model | default('gpt-5.6-Luna') }}"
+hermes_pitia_wrapper: "{{ ia_harness_bin_dir }}/fzl-hermes-pitia"
 
 hermes_spec:
   name: "hermes"
@@ -22,3 +25,6 @@ hermes_spec:
   project_skills_rel: ".hermes/skills"
   log_file: "{{ hermes_home }}/logs/agent.log"
   doctor_cmd: "hermes doctor"
+  extra_actions:
+    - pitia
+  actions: "{{ ia_harness_standard_actions + ['pitia'] }}"

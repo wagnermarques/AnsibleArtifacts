@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+# Managed by Ansible (roles/ia_harness_hermes)
+# fzl-hermes--pitia: runs Hermes Agent against Pitia UNESP models via the local pitia-proxy.
+set -euo pipefail
+
+PITIA_PROVIDER="pitia"
+PITIA_PROXY_PORT="{{ hermes_pitia_proxy_port }}"
+PITIA_BASE_URL="{{ hermes_pitia_base_url }}"
+PITIA_DEFAULT_MODEL="{{ hermes_pitia_default_model }}"
+PITIA_PROXY_SERVICE="pitia-proxy.service"
+{% raw %}
+
+usage() {
+    cat <<EOF
+Uso: fzl-hermes--pitia [opções] [args do hermes...]
+
+Executa o Hermes Agent usando os modelos da Pitia UNESP (via pitia-proxy em ${PITIA_BASE_URL}).
+
+Opções:
+  -s, --select          Escolhe o modelo interativamente a partir da lista da Pitia
+  -l, --list-models     Lista os modelos disponíveis na Pitia e sai
+      --set-default     Torna a Pitia (e o modelo escolhido) o padrão do 'hermes'
+      --configure-only  Apenas registra o provider 'pitia' no config do Hermes e sai
+      --pitia-help      Mostra esta ajuda
+  -m, --model MODELO    Usa MODELO (padrão: ${PITIA_DEFAULT_MODEL})
+
+Demais argumentos são repassados ao hermes (ex.: -z "prompt", --resume ID).
+EOF
+}
+
+resolve_hermes() {
+    if [[ -x "${HOME}/.local/bin/hermes" ]]; then
+        echo "${HOME}/.local/bin/hermes"
+    elif command -v hermes >/dev/null 2>&1; then
+        command -v hermes
+    else
+        echo "[ERRO] hermes não encontrado. Rode: fzl-hermes--update -K" >&2
+        return 1
+    fi
+}
+
+proxy_listening() {
+    if command -v ss >/dev/null 2>&1; then
+        ss -ltn 2>/dev/null | grep -q ":${PITIA_PROXY_PORT} "
+    else
+        (exec 3<>"/dev/tcp/127.0.0.1/${PITIA_PROXY_PORT}") 2>/dev/null
+    fi
+}
+
+ensure_proxy() {
+    proxy_listening && return 0
+    if command -v systemctl >/dev/null 2>&1; then
+        echo "[INFO] Iniciando ${PITIA_PROXY_SERVICE}..." >&2
+        systemctl --user start "${PITIA_PROXY_SERVICE}" 2>/dev/null || true
+    fi
+    for _ in 1 2 3 4 5; do
+        proxy_listening && return 0
+        sleep 1
+    done
+    echo "[ERRO] pitia-proxy não está escutando em 127.0.0.1:${PITIA_PROXY_PORT}." >&2
+    echo "       Rode: fzl-pitia--start  (ou ansible-playbook playbooks/ia-harness-pitia-configure.yml -K)" >&2
+    return 1
+}
+
+# Prints the HTTP status of GET /v1/models through the proxy (000 when unreachable).
+proxy_models_status() {
+    if command -v curl >/dev/null 2>&1; then
+        curl -s -o /dev/null -m 10 -w '%{http_code}' "${PITIA_BASE_URL}/models" || echo "000"
+    else
+        echo "skip"
+    fi
+}
+
+ensure_token() {
+    local code
+    code="$(proxy_models_status)"
+    case "$code" in
+        200|skip) return 0 ;;
+        401|403)
+            echo "[AVISO] Token da Pitia expirado ou inválido (HTTP ${code})." >&2
+            if [[ -t 0 ]] && command -v pitia-token >/dev/null 2>&1; then
+                read -r -p "Fazer login na Pitia agora (pitia-token login)? [Y/n] " ans
+                if [[ ! "${ans:-Y}" =~ ^[Nn] ]]; then
+                    pitia-token login
+                    code="$(proxy_models_status)"
+                    [[ "$code" == "200" ]] && return 0
+                    echo "[AVISO] Proxy ainda responde HTTP ${code}; reiniciando ${PITIA_PROXY_SERVICE}..." >&2
+                    systemctl --user restart "${PITIA_PROXY_SERVICE}" 2>/dev/null || true
+                    sleep 2
+                    [[ "$(proxy_models_status)" == "200" ]] && return 0
+                fi
+            fi
+            echo "       Rode: fzl-pitia--token login" >&2
+            return 1
+            ;;
+        *)
+            echo "[AVISO] pitia-proxy respondeu HTTP ${code} em ${PITIA_BASE_URL}/models; seguindo assim mesmo." >&2
+            return 0
+            ;;
+    esac
+}
+
+list_models() {
+    curl -s -m 15 "${PITIA_BASE_URL}/models" | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+for m in data.get("data", []):
+    if m.get("id"):
+        print(m["id"])
+'
+}
+
+# Registers providers.pitia in ~/.hermes/config.yaml only when missing or different (idempotent).
+# Prints "changed" when it wrote anything.
+ensure_provider() {
+    local hermes="$1" current_url current_mode
+    current_url="$("$hermes" config get "providers.${PITIA_PROVIDER}.base_url" 2>/dev/null | tail -n 1 || true)"
+    current_mode="$("$hermes" config get "providers.${PITIA_PROVIDER}.api_mode" 2>/dev/null | tail -n 1 || true)"
+    if [[ "$current_url" == "$PITIA_BASE_URL" && "$current_mode" == "chat_completions" ]]; then
+        return 0
+    fi
+    "$hermes" config set "providers.${PITIA_PROVIDER}.base_url" "$PITIA_BASE_URL" >/dev/null
+    # Placeholder key: pitia-proxy injects the real UNESP JWT upstream.
+    "$hermes" config set "providers.${PITIA_PROVIDER}.api_key" "pitia-proxy" >/dev/null
+    "$hermes" config set "providers.${PITIA_PROVIDER}.api_mode" "chat_completions" >/dev/null
+    echo "changed"
+}
+
+select_model() {
+    local models=() i choice default_idx=1
+    mapfile -t models < <(list_models)
+    if [[ ${#models[@]} -eq 0 ]]; then
+        echo "[AVISO] Nenhum modelo retornado pela Pitia. Usando ${PITIA_DEFAULT_MODEL}." >&2
+        echo "$PITIA_DEFAULT_MODEL"
+        return 0
+    fi
+    for i in "${!models[@]}"; do
+        [[ "${models[$i]}" == "$PITIA_DEFAULT_MODEL" ]] && default_idx=$((i + 1))
+    done
+    {
+        echo "Modelos disponíveis na Pitia UNESP:"
+        for i in "${!models[@]}"; do
+            printf "  %2d) %s\n" "$((i + 1))" "${models[$i]}"
+        done
+    } >&2
+    read -r -p "Selecione [1-${#models[@]}] (padrão ${default_idx} - ${models[$((default_idx - 1))]}): " choice >&2
+    choice="${choice:-$default_idx}"
+    if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#models[@]} )); then
+        echo "${models[$((choice - 1))]}"
+    else
+        echo "${models[$((default_idx - 1))]}"
+    fi
+}
+
+DO_SELECT=0
+DO_LIST=0
+DO_SET_DEFAULT=0
+CONFIGURE_ONLY=0
+MODEL=""
+ARGS=()
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -s|--select) DO_SELECT=1 ;;
+        -l|--list-models) DO_LIST=1 ;;
+        --set-default) DO_SET_DEFAULT=1 ;;
+        --configure-only) CONFIGURE_ONLY=1 ;;
+        --pitia-help) usage; exit 0 ;;
+        -m|--model)
+            [[ $# -ge 2 ]] || { echo "[ERRO] $1 requer um valor." >&2; exit 2; }
+            MODEL="$2"
+            shift
+            ;;
+        --model=*) MODEL="${1#--model=}" ;;
+        *) ARGS+=("$1") ;;
+    esac
+    shift
+done
+
+HERMES_BIN="$(resolve_hermes)"
+
+if [[ $CONFIGURE_ONLY -eq 1 ]]; then
+    ensure_provider "$HERMES_BIN"
+    exit 0
+fi
+
+ensure_provider "$HERMES_BIN" >/dev/null
+ensure_proxy
+ensure_token
+
+if [[ $DO_LIST -eq 1 ]]; then
+    echo "Modelos disponíveis na Pitia UNESP:"
+    list_models
+    exit 0
+fi
+
+if [[ -z "$MODEL" ]]; then
+    if [[ $DO_SELECT -eq 1 ]]; then
+        MODEL="$(select_model)"
+    else
+        MODEL="$PITIA_DEFAULT_MODEL"
+    fi
+fi
+
+if [[ $DO_SET_DEFAULT -eq 1 ]]; then
+    "$HERMES_BIN" config set model.provider "$PITIA_PROVIDER" >/dev/null
+    "$HERMES_BIN" config set model.default "$MODEL" >/dev/null
+    echo "[OK] Hermes agora usa Pitia (${MODEL}) por padrão. Para voltar: hermes model" >&2
+fi
+
+exec "$HERMES_BIN" --provider "$PITIA_PROVIDER" -m "$MODEL" "${ARGS[@]}"
+{% endraw %}

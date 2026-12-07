@@ -45,6 +45,31 @@
   when: (not hermes_config_stat.stat.exists) or (hermes_force_config | bool)
   become: true
 
+- name: Install fzl-hermes-pitia runner (Hermes on Pitia UNESP via pitia-proxy)
+  ansible.builtin.template:
+    src: fzl-hermes-pitia.sh.j2
+    dest: "{{ hermes_pitia_wrapper }}"
+    mode: '0755'
+    owner: root
+    group: root
+  become: true
+
+- name: Check whether Hermes CLI is installed for provider registration
+  ansible.builtin.stat:
+    path: "{{ hermes_spec.binary }}"
+  register: hermes_bin_stat
+
+- name: Register 'pitia' provider in Hermes config.yaml (idempotent)
+  ansible.builtin.command:
+    cmd: "{{ hermes_pitia_wrapper }} --configure-only"
+  environment:
+    HOME: "{{ real_user_home }}"
+  register: hermes_pitia_register
+  changed_when: "'changed' in hermes_pitia_register.stdout"
+  when: hermes_bin_stat.stat.exists
+  become: true
+  become_user: "{{ real_user }}"
+
 - name: Install fzl-hermes double-dash dispatcher and symlinks
   ansible.builtin.include_role:
     name: ia_harness_common
