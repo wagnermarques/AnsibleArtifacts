@@ -1,0 +1,10 @@
+---
+# Builds and installs the FZL Ansible GUI (Tauri app in gui/).
+# Usage: ansible-playbook -K playbooks/fzl-ansible-gui-setup.yml
+#        ansible-playbook -K playbooks/fzl-ansible-gui-setup.yml -e fzl_ansible_gui_force_rebuild=true
+- name: Install FZL Ansible GUI
+  hosts: localhost
+  connection: local
+  gather_facts: yes
+  roles:
+    - fzl_ansible_gui

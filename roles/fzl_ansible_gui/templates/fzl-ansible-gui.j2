@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+# Runs the FZL Ansible GUI in the foreground against this repository.
+BIN="{{ fzl_ansible_gui_install_dir }}/fzl-ansible-gui"
+
+case "${1:-}" in
+  -h|--help)
+    cat <<'HELP'
+FZL Ansible GUI
+===============
+Usage:
+  fzl-ansible-gui           Run in the foreground
+  fzl-ansible-gui-start     Run detached in the background
+
+Environment:
+  FZL_ANSIBLE_REPO  Repository with playbooks/ (default: {{ fzl_ansible_gui_repo_dir }})
+HELP
+    exit 0 ;;
+esac
+
+if [ ! -x "$BIN" ]; then
+  echo "Error: $BIN not found." >&2
+  echo "Run 'ansible-playbook -K playbooks/fzl-ansible-gui-setup.yml' to install it." >&2
+  exit 1
+fi
+
+export FZL_ANSIBLE_REPO="${FZL_ANSIBLE_REPO:-{{ fzl_ansible_gui_repo_dir }}}"
+exec "$BIN" "$@"

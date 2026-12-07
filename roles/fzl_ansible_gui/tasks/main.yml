@@ -1,0 +1,82 @@
+---
+- name: Get the actual user (the one who called sudo)
+  ansible.builtin.set_fact:
+    real_user: "{{ ansible_facts['env']['SUDO_USER'] | default(ansible_facts['user_id']) }}"
+  tags: [always]
+
+- name: Install Tauri build dependencies (Fedora)
+  ansible.builtin.dnf:
+    name: "{{ fzl_ansible_gui_fedora_deps }}"
+    state: present
+  become: yes
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Check whether the GUI is already installed
+  ansible.builtin.stat:
+    path: "{{ fzl_ansible_gui_install_dir }}/fzl-ansible-gui"
+  register: fzl_ansible_gui_installed
+
+- name: Build the GUI
+  when: not fzl_ansible_gui_installed.stat.exists or (fzl_ansible_gui_force_rebuild | bool)
+  become: no
+  block:
+    - name: Fetch the fzl-fund-ui appshell submodule
+      ansible.builtin.command:
+        cmd: git submodule update --init --recursive gui/vendor/fzl-fund-ui
+        chdir: "{{ fzl_ansible_gui_repo_dir }}"
+      changed_when: false
+
+    - name: Install npm dependencies (workspaces)
+      ansible.builtin.command:
+        cmd: npm ci
+        chdir: "{{ fzl_ansible_gui_src_dir }}"
+
+    - name: Build appshell deps, frontend and Tauri release binary
+      ansible.builtin.command:
+        cmd: npm run app:build
+        chdir: "{{ fzl_ansible_gui_src_dir }}"
+
+- name: Create the install directory
+  ansible.builtin.file:
+    path: "{{ fzl_ansible_gui_install_dir }}"
+    state: directory
+    mode: '0755'
+  become: yes
+
+- name: Install the GUI binary
+  ansible.builtin.copy:
+    src: "{{ fzl_ansible_gui_built_binary }}"
+    dest: "{{ fzl_ansible_gui_install_dir }}/fzl-ansible-gui"
+    mode: '0755'
+    remote_src: yes
+  become: yes
+  when: not fzl_ansible_gui_installed.stat.exists or (fzl_ansible_gui_force_rebuild | bool)
+
+- name: Install the application icon
+  ansible.builtin.copy:
+    src: "{{ fzl_ansible_gui_src_dir }}/src-tauri/icons/128x128.png"
+    dest: /usr/share/icons/hicolor/128x128/apps/fzl-ansible-gui.png
+    mode: '0644'
+    remote_src: yes
+  become: yes
+
+- name: Create fzl-ansible-gui command wrapper in /usr/local/bin
+  ansible.builtin.template:
+    src: fzl-ansible-gui.j2
+    dest: /usr/local/bin/fzl-ansible-gui
+    mode: '0755'
+  become: yes
+
+- name: Create fzl-ansible-gui-start background launcher in /usr/local/bin
+  ansible.builtin.template:
+    src: fzl-ansible-gui-start.j2
+    dest: /usr/local/bin/fzl-ansible-gui-start
+    mode: '0755'
+  become: yes
+
+- name: Create FZL Ansible GUI desktop launcher entry
+  ansible.builtin.template:
+    src: fzl-ansible-gui.desktop.j2
+    dest: /usr/share/applications/fzl-ansible-gui.desktop
+    mode: '0644'
+  become: yes

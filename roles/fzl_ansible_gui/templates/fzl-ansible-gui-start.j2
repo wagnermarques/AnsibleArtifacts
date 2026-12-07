@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+# Launches the FZL Ansible GUI detached in the background.
+WRAPPER="/usr/local/bin/fzl-ansible-gui"
+
+case "${1:-}" in
+  -h|--help) exec "$WRAPPER" --help ;;
+esac
+
+nohup "$WRAPPER" "$@" > /dev/null 2>&1 &
+echo "FZL Ansible GUI started in background (PID: $!)"

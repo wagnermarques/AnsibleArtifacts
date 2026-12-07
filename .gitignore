@@ -33,3 +33,11 @@ isos/Fedora-LXQt-Live-44-1.7.x86_64.iso
 # Media and screenshots
 *.png
 
+
+# GUI (Tauri + Vite) build output
+gui/node_modules/
+gui/dist/
+gui/src-tauri/target/
+gui/src-tauri/gen/schemas/
+# Tauri needs its icons despite the *.png rule above
+!gui/src-tauri/icons/*.png

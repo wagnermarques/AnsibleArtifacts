@@ -1,0 +1,28 @@
+---
+# Repository checkout that holds gui/ and playbooks/ (this repo).
+fzl_ansible_gui_repo_dir: "{{ playbook_dir | dirname }}"
+fzl_ansible_gui_src_dir: "{{ fzl_ansible_gui_repo_dir }}/gui"
+fzl_ansible_gui_built_binary: "{{ fzl_ansible_gui_src_dir }}/src-tauri/target/release/fzl-ansible-gui"
+
+# Where the built binary is installed (survives `cargo clean`).
+fzl_ansible_gui_install_dir: /usr/local/libexec/fzl-ansible-gui
+
+# Rebuild even if the installed binary already exists.
+fzl_ansible_gui_force_rebuild: false
+
+# Fedora packages needed to build a Tauri 2 app (Rust + WebKitGTK 4.1 + Node).
+fzl_ansible_gui_fedora_deps:
+  - gcc
+  - gcc-c++
+  - make
+  - git
+  - rust
+  - cargo
+  - nodejs
+  - npm
+  - webkit2gtk4.1-devel
+  - openssl-devel
+  - curl
+  - file
+  - libappindicator-gtk3-devel
+  - librsvg2-devel
