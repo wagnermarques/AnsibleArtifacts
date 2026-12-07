@@ -51,12 +51,12 @@ Each harness installs `/usr/local/bin/fzl-<harness>` plus symlinks:
 
 ### 2.4 OS Portability Matrix
 
-| Aspect | Fedora (`RedHat`) | Debian / Ubuntu (`Debian`) | Alpine (`Alpine`) |
-| :--- | :--- | :--- | :--- |
-| Package Manager | `dnf` | `apt` (`update_cache: yes`) | `apk update` + `package` (`musl`, `gcompat`, `bash`) |
-| Init / Services | `systemd` (`systemctl --user`) | `systemd` (`systemctl --user`) | `openrc` / container `nohup` background fallback |
-| Node / Python CLIs | Native/NPM/Venv | Native/NPM/Venv | NPM + Venv (`libstdc++`, `gcompat`) |
-| Desktop GUIs / Native glibc | Full support | Full support | Graceful skip with notice / npm fallback (`claude`) |
+| Aspect                      | Fedora (`RedHat`)              | Debian / Ubuntu (`Debian`)     | Alpine (`Alpine`)                                    |
+|:----------------------------|:-------------------------------|:-------------------------------|:-----------------------------------------------------|
+| Package Manager             | `dnf`                          | `apt` (`update_cache: yes`)    | `apk update` + `package` (`musl`, `gcompat`, `bash`) |
+| Init / Services             | `systemd` (`systemctl --user`) | `systemd` (`systemctl --user`) | `openrc` / container `nohup` background fallback     |
+| Node / Python CLIs          | Native/NPM/Venv                | Native/NPM/Venv                | NPM + Venv (`libstdc++`, `gcompat`)                  |
+| Desktop GUIs / Native glibc | Full support                   | Full support                   | Graceful skip with notice / npm fallback (`claude`)  |
 
 ---
 
