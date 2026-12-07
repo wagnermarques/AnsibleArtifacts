@@ -8,7 +8,7 @@ sound on a GNOME/Wayland Fedora machine, and let the user choose options when ru
 ## Scope
 **In:** DRM device detection, sudo handling, VAAPI/software encoding with fallback,
 sound capture (system + mic) via the user's PipeWire, CLI flags and interactive prompts,
-choosing which monitor to record.
+choosing which monitor to record, separate microphone / computer-sound volume.
 **Out:** mouse-cursor capture (kmsgrab can't see GNOME's cursor plane), the X11 command,
 installing RPM Fusion's `mesa-va-drivers-freeworld` from the role, recording
 several monitors at once in one video.
@@ -21,6 +21,7 @@ several monitors at once in one video.
 - Without H.264 VAAPI encode, the script falls back to libx264 automatically.
 - The output has an AAC audio track (system sound, mic, or both mixed).
 - With more than one monitor, the user picks one (prompt, `-M DP-3` or `-M 2`); `-l` lists them.
+- Microphone and computer-sound volume can be raised (prompt, `--mic-vol`, `--sys-vol`) without clipping.
 
 ## Task Breakdown
 | # | Task | Why | Status |
@@ -31,6 +32,7 @@ several monitors at once in one video.
 | 4 | Sound via `PULSE_SERVER=unix:/run/user/<uid>/pulse/native`, `amix` for both | ffmpeg runs as root and has no access to the user's audio session by default | ✅ |
 | 5 | CLI flags + interactive prompts before the sudo re-exec | User asked to choose options at run time; prompts must run as the user, before sudo | ✅ |
 | 6 | Monitor choice: sysfs `connector_id` → libdrm (ctypes) encoder → CRTC → `kmsgrab -crtc_id`; name from EDID | kmsgrab otherwise grabs whatever plane it finds first; Python is always present on Ansible hosts, so no extra package (e.g. `drm_info`) is needed | ✅ |
+| 7 | Per-source `volume` filter, then `amix` and `alimiter` | User asked for louder audio; the mic is often much quieter than system sound, so they need separate controls, and boosting without a limiter distorts | ✅ |
 
 ## What Was Done
 - File: `roles/ffmpeg_screenrecord/templates/fzl-screenrecord-wayland.j2`.
@@ -49,5 +51,8 @@ several monitors at once in one video.
   An unknown monitor exits with code 2 and prints the list.
 - Tasks 4 and 5: user confirmed recording with sound works (2026-12-07). Task 6 still
   needs a real recording as root.
+- Task 7: with the real devices (as the user, using a test video in place of kmsgrab), mic x1.0 →
+  mean -39.1 dB / max -24.6 dB; mic x3.0 → mean -27.3 dB / max -12.5 dB. The flags
+  `--mic-vol 2.5 --sys-vol 6dB` and the prompt answers reach the sudo step; `--mic-vol loud` exits with code 2.
 - Checks: `bash -n` on the Ansible-rendered script OK;
   `ansible-playbook --syntax-check playbooks/ffmpeg-screenrecord-commands-setup.yml` OK.

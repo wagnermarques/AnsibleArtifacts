@@ -8,6 +8,8 @@ framerate="${FZL_SR_FRAMERATE:-30}"
 mode="${FZL_SR_MODE:-vaapi}"   # vaapi (GPU encode, best for AMD/Intel) | sw (hwdownload + libx264)
 audio="${FZL_SR_AUDIO:-both}"  # both (system sound + mic) | system | mic | none
 monitor="${FZL_SR_MONITOR:-auto}"  # connector name (e.g. DP-2), list number, or auto
+mic_vol="${FZL_SR_MIC_VOL:-1.0}"   # microphone volume: multiplier (2.0) or dB (6dB)
+sys_vol="${FZL_SR_SYS_VOL:-1.0}"   # computer-sound volume: multiplier (2.0) or dB (6dB)
 videos_dir="$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")"
 [[ -d "$videos_dir" ]] || videos_dir="$PWD"
 output="${videos_dir}/screencast_$(date +%Y%m%d_%H%M%S).mp4"
@@ -22,6 +24,8 @@ Run with no arguments in a terminal to be asked for each option.
 
 Options:
   -a, --audio MODE      both | system | mic | none   (default: $audio, env FZL_SR_AUDIO)
+  --mic-vol V           microphone volume, e.g. 2.0 or 6dB   (default: $mic_vol, env FZL_SR_MIC_VOL)
+  --sys-vol V           computer-sound volume, e.g. 1.5      (default: $sys_vol, env FZL_SR_SYS_VOL)
   -r, --fps N           frames per second            (default: $framerate, env FZL_SR_FRAMERATE)
   -m, --mode MODE       vaapi (GPU) | sw (CPU)       (default: $mode, env FZL_SR_MODE)
   -M, --monitor NAME    monitor: connector (DP-2) or number from -l  (default: $monitor, env FZL_SR_MONITOR)
@@ -39,6 +43,7 @@ and the output file is given back to the calling user.
 Examples:
   $(basename "$0")                                  # asks for everything
   $(basename "$0") -a mic -r 24 ~/Videos/demo.mp4   # no questions
+  $(basename "$0") --mic-vol 2.5 -y                  # louder microphone
   $(basename "$0") -M DP-3 -y                        # second monitor, defaults
 USAGE
 }
@@ -52,6 +57,8 @@ while [[ $# -gt 0 ]]; do
         -a|--audio) need_val "$1" "$2"; audio="$2"; shift 2 ;;
         -r|--fps) need_val "$1" "$2"; framerate="$2"; shift 2 ;;
         -m|--mode) need_val "$1" "$2"; mode="$2"; shift 2 ;;
+        --mic-vol) need_val "$1" "$2"; mic_vol="$2"; shift 2 ;;
+        --sys-vol) need_val "$1" "$2"; sys_vol="$2"; shift 2 ;;
         -M|--monitor) need_val "$1" "$2"; monitor="$2"; shift 2 ;;
         -l|--list-monitors) list_only=1; shift ;;
         -d|--device) need_val "$1" "$2"; KMS_DEVICE="$2"; shift 2 ;;
@@ -167,6 +174,13 @@ if [[ "$interactive" == "1" ]]; then
     ask_choice audio "Sound to record:" "$audio" \
         "both   (computer sound + microphone)" "system (computer sound only)" \
         "mic    (microphone only)" "none   (no sound)"
+    vol_opts=("1.0    (normal)" "1.5" "2.0    (twice as loud)" "3.0" "4.0    (quiet microphones)")
+    if [[ "$audio" == "both" || "$audio" == "mic" ]]; then
+        ask_choice mic_vol "Microphone volume:" "$mic_vol" "${vol_opts[@]}"
+    fi
+    if [[ "$audio" == "both" || "$audio" == "system" ]]; then
+        ask_choice sys_vol "Computer sound volume:" "$sys_vol" "${vol_opts[@]}"
+    fi
     ask_choice framerate "Frames per second:" "$framerate" \
         "15     (small files, slides/terminal)" "24" "30     (general use)" "60     (smooth motion, heavier)"
     ask_choice mode "Encoder:" "$mode" \
@@ -179,6 +193,10 @@ fi
 # Validate choices.
 case "$audio" in both|system|mic|none) ;; *) echo "ERROR: invalid audio '$audio' (both|system|mic|none)" >&2; exit 2 ;; esac
 case "$mode" in vaapi|sw) ;; *) echo "ERROR: invalid mode '$mode' (vaapi|sw)" >&2; exit 2 ;; esac
+for v in "$mic_vol" "$sys_vol"; do
+    [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ || "$v" =~ ^-?[0-9]+(\.[0-9]+)?dB$ ]] \
+        || { echo "ERROR: invalid volume '$v' (use e.g. 2.0 or 6dB)" >&2; exit 2; }
+done
 [[ "$framerate" =~ ^[0-9]+$ ]] && (( framerate > 0 )) || { echo "ERROR: invalid fps '$framerate'" >&2; exit 2; }
 mkdir -p -- "$(dirname -- "$output")"
 
@@ -204,7 +222,8 @@ if [[ $EUID -ne 0 ]]; then
     output="$(realpath -m -- "$output")"
     export FZL_SR_AUDIO="$audio" FZL_SR_FRAMERATE="$framerate" FZL_SR_MODE="$mode" FZL_SR_REEXEC=1
     export FZL_SR_MONITOR="$monitor" KMS_DEVICE="$device"
-    exec sudo --preserve-env=KMS_DEVICE,FZL_SR_MODE,FZL_SR_FRAMERATE,FZL_SR_AUDIO,FZL_SR_MONITOR,FZL_SR_REEXEC \
+    export FZL_SR_MIC_VOL="$mic_vol" FZL_SR_SYS_VOL="$sys_vol"
+    exec sudo --preserve-env=KMS_DEVICE,FZL_SR_MODE,FZL_SR_FRAMERATE,FZL_SR_AUDIO,FZL_SR_MONITOR,FZL_SR_MIC_VOL,FZL_SR_SYS_VOL,FZL_SR_REEXEC \
         "$0" -y "$output"
 fi
 
@@ -219,16 +238,30 @@ if [[ "$audio" != "none" ]]; then
     sink="$(pa get-default-sink)"
     mic="$(pa get-default-source)"
     sources=()
-    [[ "$audio" == "both" || "$audio" == "system" ]] && [[ -n "$sink" ]] && sources+=("${sink}.monitor")
-    [[ "$audio" == "both" || "$audio" == "mic" ]] && [[ -n "$mic" && "$mic" != *.monitor ]] && sources+=("$mic")
+    vols=()
+    if [[ "$audio" == "both" || "$audio" == "system" ]] && [[ -n "$sink" ]]; then
+        sources+=("${sink}.monitor"); vols+=("$sys_vol")
+    fi
+    if [[ "$audio" == "both" || "$audio" == "mic" ]] && [[ -n "$mic" && "$mic" != *.monitor ]]; then
+        sources+=("$mic"); vols+=("$mic_vol")
+    fi
     for src in "${sources[@]}"; do
         audio_in+=(-thread_queue_size 1024 -f pulse -i "$src")
     done
+    # Per-source volume, mix, then a limiter so boosted sound does not clip/distort.
+    graph=""
+    labels=""
+    for i in "${!sources[@]}"; do
+        graph+="[$((i + 1)):a]volume=${vols[$i]}[a$i];"
+        labels+="[a$i]"
+    done
     if [[ ${#sources[@]} -eq 1 ]]; then
-        audio_out=(-map 0:v -map 1:a -c:a aac -b:a 160k)
+        graph+="[a0]alimiter=limit=0.97:level=false[aout]"
     elif [[ ${#sources[@]} -eq 2 ]]; then
-        audio_out=(-filter_complex "[1:a][2:a]amix=inputs=2:duration=longest:normalize=0[aout]"
-                   -map 0:v -map "[aout]" -c:a aac -b:a 160k)
+        graph+="${labels}amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.97:level=false[aout]"
+    fi
+    if [[ ${#sources[@]} -ge 1 ]]; then
+        audio_out=(-filter_complex "$graph" -map 0:v -map "[aout]" -c:a aac -b:a 160k)
     else
         echo "WARNING: no audio source found (is PipeWire running for $user_name?); recording video only." >&2
     fi
@@ -239,6 +272,7 @@ echo "=> Device: $device | Monitor: $monitor${crtc_id:+ (crtc $crtc_id)} | Mode:
 kms_opts=(-device "$device" -framerate "$framerate")
 [[ -n "$crtc_id" ]] && kms_opts+=(-crtc_id "$crtc_id")
 echo "=> Audio: ${sources[*]:-none}"
+[[ ${#sources[@]} -gt 0 ]] && echo "=> Volume: mic x$mic_vol | computer sound x$sys_vol"
 echo "=> Output file: $output"
 echo "=> Press 'q' to stop recording."
 
