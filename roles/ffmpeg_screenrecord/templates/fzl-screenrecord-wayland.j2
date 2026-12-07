@@ -1,37 +1,281 @@
 #!/bin/bash
 # FZL command: fzl-screenrecord-wayland
 # Description: Record screen on Wayland using ffmpeg (kmsgrab)
+# {{ ansible_managed | default('Managed by Ansible') }}
+{% raw %}
 
-framerate=30
-default_ext=".mp4"
-output="screencast_$(date +%Y%m%d_%H%M%S)${default_ext}"
+framerate="${FZL_SR_FRAMERATE:-30}"
+mode="${FZL_SR_MODE:-vaapi}"   # vaapi (GPU encode, best for AMD/Intel) | sw (hwdownload + libx264)
+audio="${FZL_SR_AUDIO:-both}"  # both (system sound + mic) | system | mic | none
+monitor="${FZL_SR_MONITOR:-auto}"  # connector name (e.g. DP-2), list number, or auto
+videos_dir="$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")"
+[[ -d "$videos_dir" ]] || videos_dir="$PWD"
+output="${videos_dir}/screencast_$(date +%Y%m%d_%H%M%S).mp4"
+interactive=""
 
-if [[ "$1" == "-h" || "$1" == "--help" ]]; then
-    echo "Usage: $(basename "$0") [output_file]"
-    echo "Records the Wayland screen using ffmpeg (kmsgrab)."
-    echo ""
-    echo "Defaults:"
-    echo "  Framerate: $framerate fps"
-    echo "  Output:    $output (if not specified)"
-    echo ""
-    echo "Note: kmsgrab usually requires root privileges (sudo) or CAP_SYS_ADMIN capabilities."
-    echo "If you specify an output file, the extension (e.g., .mkv, .mp4) will determine the format."
-    echo "The path can be absolute or relative."
-    echo ""
-    echo "Example:"
-    echo "  sudo $(basename "$0") ~/Videos/my_wayland_record.mkv"
+usage() {
+    cat <<USAGE
+Usage: $(basename "$0") [options] [output_file]
+Records the Wayland screen (and sound) using ffmpeg (kmsgrab).
+
+Run with no arguments in a terminal to be asked for each option.
+
+Options:
+  -a, --audio MODE      both | system | mic | none   (default: $audio, env FZL_SR_AUDIO)
+  -r, --fps N           frames per second            (default: $framerate, env FZL_SR_FRAMERATE)
+  -m, --mode MODE       vaapi (GPU) | sw (CPU)       (default: $mode, env FZL_SR_MODE)
+  -M, --monitor NAME    monitor: connector (DP-2) or number from -l  (default: $monitor, env FZL_SR_MONITOR)
+  -l, --list-monitors   list connected monitors and exit
+  -d, --device PATH     DRM device                   (default: first /dev/dri/card*, env KMS_DEVICE)
+  -i, --interactive     always ask for the options
+  -y, --yes             never ask; use defaults/flags
+  -h, --help            show this help
+
+Default output: $output
+
+kmsgrab needs root: the command re-runs itself with sudo when needed,
+and the output file is given back to the calling user.
+
+Examples:
+  $(basename "$0")                                  # asks for everything
+  $(basename "$0") -a mic -r 24 ~/Videos/demo.mp4   # no questions
+  $(basename "$0") -M DP-3 -y                        # second monitor, defaults
+USAGE
+}
+
+need_val() { [[ -n "$2" ]] || { echo "ERROR: $1 needs a value" >&2; exit 2; }; }
+
+argc=$#
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -h|--help) usage; exit 0 ;;
+        -a|--audio) need_val "$1" "$2"; audio="$2"; shift 2 ;;
+        -r|--fps) need_val "$1" "$2"; framerate="$2"; shift 2 ;;
+        -m|--mode) need_val "$1" "$2"; mode="$2"; shift 2 ;;
+        -M|--monitor) need_val "$1" "$2"; monitor="$2"; shift 2 ;;
+        -l|--list-monitors) list_only=1; shift ;;
+        -d|--device) need_val "$1" "$2"; KMS_DEVICE="$2"; shift 2 ;;
+        -i|--interactive) interactive=1; shift ;;
+        -y|--yes) interactive=0; shift ;;
+        --) shift; [[ -n "$1" ]] && output="$1"; break ;;
+        -*) echo "ERROR: unknown option $1 (see --help)" >&2; exit 2 ;;
+        *) output="$1"; shift ;;
+    esac
+done
+
+# Pick the DRM device: KMS_DEVICE, else the first card node present (card0 may not exist).
+device="${KMS_DEVICE:-}"
+if [[ -z "$device" ]]; then
+    for c in /dev/dri/card*; do
+        [[ -e "$c" ]] && { device="$c"; break; }
+    done
+fi
+if [[ -z "$device" || ! -e "$device" ]]; then
+    echo "ERROR: no DRM device found (looked for /dev/dri/card*). Set KMS_DEVICE." >&2
+    exit 1
+fi
+
+# Connected monitors, one per line: "<connector>\t<crtc_id>\t<label>".
+# connector_id comes from sysfs; libdrm maps it (connector -> encoder -> CRTC), which is
+# what kmsgrab's -crtc_id needs. The model name is read from the monitor's EDID.
+list_monitors() {
+    python3 -I - "$device" <<'PY'
+import ctypes, ctypes.util, glob, os, sys
+dev = sys.argv[1]
+card = os.path.basename(os.path.realpath(dev))
+drm = ctypes.CDLL(ctypes.util.find_library("drm") or "libdrm.so.2")
+drm.drmModeGetConnector.restype = ctypes.POINTER(ctypes.c_uint32 * 2)  # connector_id, encoder_id
+drm.drmModeGetEncoder.restype = ctypes.POINTER(ctypes.c_uint32 * 3)    # encoder_id, type, crtc_id
+fd = os.open(dev, os.O_RDWR)
+
+def edid_name(path):
+    try:
+        e = open(path, "rb").read()
+    except OSError:
+        return ""
+    if len(e) < 128:
+        return ""
+    v = (e[8] << 8) | e[9]
+    vendor = "".join(chr(((v >> s) & 31) + 64) for s in (10, 5, 0))
+    for d in (54, 72, 90, 108):
+        if e[d:d + 3] == b"\0\0\0" and e[d + 3] == 0xFC:
+            return vendor + " " + e[d + 5:d + 18].decode("ascii", "replace").split("\n")[0].strip()
+    return vendor
+
+for c in sorted(glob.glob("/sys/class/drm/%s-*" % card)):
+    try:
+        if open(c + "/status").read().strip() != "connected":
+            continue
+        cid = int(open(c + "/connector_id").read())
+    except (OSError, ValueError):
+        continue
+    conn = drm.drmModeGetConnector(fd, cid)
+    enc_id = conn.contents[1] if conn else 0
+    enc = drm.drmModeGetEncoder(fd, enc_id) if enc_id else None
+    crtc = enc.contents[2] if enc else 0
+    if not crtc:
+        continue  # connected but not lit (disabled in display settings)
+    modes = open(c + "/modes").read().split()
+    name = c.split("-", 1)[1]
+    label = " ".join(x for x in (edid_name(c + "/edid"), "(%s)" % modes[0] if modes else "") if x)
+    print("%s\t%d\t%s" % (name, crtc, label))
+PY
+}
+
+mapfile -t monitors < <(list_monitors)
+if [[ -n "$list_only" ]]; then
+    i=0
+    for m in "${monitors[@]}"; do
+        i=$((i + 1)); IFS=$'\t' read -r n _ l <<<"$m"; printf '  %d) %-8s %s\n' "$i" "$n" "$l"
+    done
+    [[ $i -eq 0 ]] && echo "No connected monitor found on $device."
     exit 0
 fi
 
-if [[ -n "$1" ]]; then
-    output="$1"
+# Ask interactively: when requested, or when run bare from a terminal (not on the sudo re-run).
+if [[ -z "$interactive" && $argc -eq 0 && -t 0 && -z "$FZL_SR_REEXEC" ]]; then
+    interactive=1
+fi
+
+ask_choice() {  # ask_choice <var> <question> <default> <options...>
+    local __var="$1" q="$2" def="$3"; shift 3
+    local opts=("$@") ans i
+    echo "$q"
+    for i in "${!opts[@]}"; do
+        printf '  %d) %s%s\n' $((i + 1)) "${opts[$i]}" "$([[ "${opts[$i]%% *}" == "$def" ]] && echo '  [default]')"
+    done
+    while true; do
+        read -r -p "Choice [Enter = $def]: " ans
+        if [[ -z "$ans" ]]; then printf -v "$__var" '%s' "$def"; return; fi
+        if [[ "$ans" =~ ^[0-9]+$ ]] && (( ans >= 1 && ans <= ${#opts[@]} )); then
+            printf -v "$__var" '%s' "${opts[$((ans - 1))]%% *}"; return
+        fi
+        echo "  Please type a number from 1 to ${#opts[@]}."
+    done
+}
+
+if [[ "$interactive" == "1" ]]; then
+    echo "=== fzl-screenrecord-wayland ==="
+    if [[ ${#monitors[@]} -gt 1 ]]; then
+        mon_opts=()
+        for m in "${monitors[@]}"; do
+            IFS=$'\t' read -r n _ l <<<"$m"; mon_opts+=("$(printf '%-6s %s' "$n" "$l")")
+        done
+        [[ "$monitor" == "auto" ]] && monitor="${monitors[0]%%$'\t'*}"
+        ask_choice monitor "Monitor to record:" "$monitor" "${mon_opts[@]}"
+    fi
+    ask_choice audio "Sound to record:" "$audio" \
+        "both   (computer sound + microphone)" "system (computer sound only)" \
+        "mic    (microphone only)" "none   (no sound)"
+    ask_choice framerate "Frames per second:" "$framerate" \
+        "15     (small files, slides/terminal)" "24" "30     (general use)" "60     (smooth motion, heavier)"
+    ask_choice mode "Encoder:" "$mode" \
+        "vaapi  (GPU; falls back to CPU if unavailable)" "sw     (CPU, libx264)"
+    read -r -e -i "$output" -p "Output file: " ans
+    [[ -n "$ans" ]] && output="${ans/#\~/$HOME}"
+    echo ""
+fi
+
+# Validate choices.
+case "$audio" in both|system|mic|none) ;; *) echo "ERROR: invalid audio '$audio' (both|system|mic|none)" >&2; exit 2 ;; esac
+case "$mode" in vaapi|sw) ;; *) echo "ERROR: invalid mode '$mode' (vaapi|sw)" >&2; exit 2 ;; esac
+[[ "$framerate" =~ ^[0-9]+$ ]] && (( framerate > 0 )) || { echo "ERROR: invalid fps '$framerate'" >&2; exit 2; }
+mkdir -p -- "$(dirname -- "$output")"
+
+# Resolve the monitor to a CRTC id (auto = let kmsgrab pick, as before).
+crtc_id=""
+if [[ "$monitor" != "auto" ]]; then
+    if [[ "$monitor" =~ ^[0-9]+$ ]] && (( monitor >= 1 && monitor <= ${#monitors[@]} )); then
+        monitor="${monitors[$((monitor - 1))]%%$'\t'*}"
+    fi
+    for m in "${monitors[@]}"; do
+        IFS=$'\t' read -r n c _ <<<"$m"
+        [[ "$n" == "$monitor" ]] && { crtc_id="$c"; break; }
+    done
+    if [[ -z "$crtc_id" ]]; then
+        echo "ERROR: monitor '$monitor' not found. Connected monitors:" >&2
+        "$0" -l -d "$device" >&2
+        exit 2
+    fi
+fi
+
+# kmsgrab requires CAP_SYS_ADMIN: re-exec through sudo with the chosen options.
+if [[ $EUID -ne 0 ]]; then
+    output="$(realpath -m -- "$output")"
+    export FZL_SR_AUDIO="$audio" FZL_SR_FRAMERATE="$framerate" FZL_SR_MODE="$mode" FZL_SR_REEXEC=1
+    export FZL_SR_MONITOR="$monitor" KMS_DEVICE="$device"
+    exec sudo --preserve-env=KMS_DEVICE,FZL_SR_MODE,FZL_SR_FRAMERATE,FZL_SR_AUDIO,FZL_SR_MONITOR,FZL_SR_REEXEC \
+        "$0" -y "$output"
+fi
+
+# Audio: ffmpeg runs as root, so point it at the calling user's PipeWire/PulseAudio socket.
+audio_in=()
+audio_out=()
+if [[ "$audio" != "none" ]]; then
+    user_uid="${SUDO_UID:-$(id -u)}"
+    user_name="${SUDO_USER:-$(id -un)}"
+    export PULSE_SERVER="unix:/run/user/${user_uid}/pulse/native"
+    pa() { sudo -u "$user_name" XDG_RUNTIME_DIR="/run/user/${user_uid}" pactl "$@" 2>/dev/null; }
+    sink="$(pa get-default-sink)"
+    mic="$(pa get-default-source)"
+    sources=()
+    [[ "$audio" == "both" || "$audio" == "system" ]] && [[ -n "$sink" ]] && sources+=("${sink}.monitor")
+    [[ "$audio" == "both" || "$audio" == "mic" ]] && [[ -n "$mic" && "$mic" != *.monitor ]] && sources+=("$mic")
+    for src in "${sources[@]}"; do
+        audio_in+=(-thread_queue_size 1024 -f pulse -i "$src")
+    done
+    if [[ ${#sources[@]} -eq 1 ]]; then
+        audio_out=(-map 0:v -map 1:a -c:a aac -b:a 160k)
+    elif [[ ${#sources[@]} -eq 2 ]]; then
+        audio_out=(-filter_complex "[1:a][2:a]amix=inputs=2:duration=longest:normalize=0[aout]"
+                   -map 0:v -map "[aout]" -c:a aac -b:a 160k)
+    else
+        echo "WARNING: no audio source found (is PipeWire running for $user_name?); recording video only." >&2
+    fi
 fi
 
 echo "=> Starting Wayland screen recording via kmsgrab..."
+echo "=> Device: $device | Monitor: $monitor${crtc_id:+ (crtc $crtc_id)} | Mode: $mode | ${framerate} fps"
+kms_opts=(-device "$device" -framerate "$framerate")
+[[ -n "$crtc_id" ]] && kms_opts+=(-crtc_id "$crtc_id")
+echo "=> Audio: ${sources[*]:-none}"
 echo "=> Output file: $output"
 echo "=> Press 'q' to stop recording."
 
-# You may need to adjust the device (e.g. /dev/dri/card0) based on your hardware
-device="${KMS_DEVICE:-/dev/dri/card0}"
+record_vaapi() {
+    ffmpeg -hide_banner -y "${kms_opts[@]}" -f kmsgrab -i - "${audio_in[@]}" \
+        -vf "hwmap=derive_device=vaapi,scale_vaapi=format=nv12" -c:v h264_vaapi -qp 24 \
+        "${audio_out[@]}" "$output"
+}
 
-ffmpeg -y -device "$device" -f kmsgrab -i - -vf "hwdownload,format=bgr0" -framerate "$framerate" "$output"
+# Software encode: VAAPI still de-tiles/converts the GPU frame (works even when the
+# driver has H.264 encoding disabled, e.g. Fedora's stock Mesa), then libx264 encodes.
+record_sw() {
+    ffmpeg -hide_banner -y "${kms_opts[@]}" -f kmsgrab -i - "${audio_in[@]}" \
+        -vf "hwmap=derive_device=vaapi,scale_vaapi=format=nv12,hwdownload,format=nv12" \
+        -c:v libx264 -preset ultrafast -crf 23 -pix_fmt yuv420p \
+        "${audio_out[@]}" "$output"
+}
+
+if [[ "$mode" == "sw" ]]; then
+    record_sw
+    rc=$?
+else
+    record_vaapi
+    rc=$?
+    # No frame written => the GPU encoder is unavailable: fall back to software.
+    if [[ $rc -ne 0 && ! -s "$output" ]]; then
+        echo "=> VAAPI H.264 encoding unavailable; falling back to software (libx264)."
+        echo "   Tip (Fedora + RPM Fusion): sudo dnf install mesa-va-drivers-freeworld"
+        rm -f -- "$output"
+        record_sw
+        rc=$?
+    fi
+fi
+
+# Hand the recording back to the user who called sudo.
+if [[ -n "$SUDO_USER" && -f "$output" ]]; then
+    chown "$SUDO_USER":"$(id -gn "$SUDO_USER")" "$output"
+fi
+exit $rc
+{% endraw %}
